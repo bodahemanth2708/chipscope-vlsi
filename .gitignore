@@ -1,0 +1,11 @@
+debug.log
+node_modules/
+__pycache__/
+.DS_Store
+*.pyc
+.env*
+*.local
+.private/
+review.json
+combined.json
+ChipScope-review.*
