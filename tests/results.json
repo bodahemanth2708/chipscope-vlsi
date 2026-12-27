@@ -1,0 +1,1307 @@
+{
+  "suite": "Synthetic development cases only",
+  "total": 164,
+  "passed": 164,
+  "rows": [
+    {
+      "name": "spec top / defect",
+      "expected": [
+        "SPEC.TOP"
+      ],
+      "observed": [
+        "SPEC.TOP"
+      ],
+      "ok": true
+    },
+    {
+      "name": "spec top / control",
+      "expected": [],
+      "observed": [],
+      "ok": true
+    },
+    {
+      "name": "invalid JSON / defect",
+      "expected": [
+        "SPEC.JSON"
+      ],
+      "observed": [
+        "SPEC.JSON"
+      ],
+      "ok": true
+    },
+    {
+      "name": "invalid JSON / control",
+      "expected": [],
+      "observed": [],
+      "ok": true
+    },
+    {
+      "name": "negative period target / defect",
+      "expected": [
+        "SPEC.RANGE"
+      ],
+      "observed": [
+        "SPEC.RANGE"
+      ],
+      "ok": true
+    },
+    {
+      "name": "negative period target / control",
+      "expected": [],
+      "observed": [],
+      "ok": true
+    },
+    {
+      "name": "spec disagreement / defect",
+      "expected": [
+        "SPEC.CONFLICT"
+      ],
+      "observed": [
+        "SPEC.CONFLICT"
+      ],
+      "ok": true
+    },
+    {
+      "name": "spec disagreement / control",
+      "expected": [],
+      "observed": [],
+      "ok": true
+    },
+    {
+      "name": "technology hint / defect",
+      "expected": [
+        "PDK.NODE"
+      ],
+      "observed": [
+        "PDK.NODE"
+      ],
+      "ok": true
+    },
+    {
+      "name": "technology hint / control",
+      "expected": [],
+      "observed": [],
+      "ok": true
+    },
+    {
+      "name": "clock unit equivalence / defect",
+      "expected": [
+        "SDC.TARGET"
+      ],
+      "observed": [
+        "SDC.TARGET"
+      ],
+      "ok": true
+    },
+    {
+      "name": "clock unit equivalence / control",
+      "expected": [],
+      "observed": [],
+      "ok": true
+    },
+    {
+      "name": "clock period / defect",
+      "expected": [
+        "SDC.TARGET"
+      ],
+      "observed": [
+        "SDC.TARGET"
+      ],
+      "ok": true
+    },
+    {
+      "name": "clock period / control",
+      "expected": [],
+      "observed": [],
+      "ok": true
+    },
+    {
+      "name": "zero clock / defect",
+      "expected": [
+        "SDC.PERIOD"
+      ],
+      "observed": [
+        "SDC.PERIOD"
+      ],
+      "ok": true
+    },
+    {
+      "name": "zero clock / control",
+      "expected": [],
+      "observed": [],
+      "ok": true
+    },
+    {
+      "name": "bad port / defect",
+      "expected": [
+        "SDC.PORT"
+      ],
+      "observed": [
+        "SDC.PORT"
+      ],
+      "ok": true
+    },
+    {
+      "name": "bad port / control",
+      "expected": [],
+      "observed": [],
+      "ok": true
+    },
+    {
+      "name": "wrong I/O delay / defect",
+      "expected": [
+        "SDC.DIRECTION"
+      ],
+      "observed": [
+        "SDC.DIRECTION"
+      ],
+      "ok": true
+    },
+    {
+      "name": "wrong I/O delay / control",
+      "expected": [],
+      "observed": [],
+      "ok": true
+    },
+    {
+      "name": "unknown clock / defect",
+      "expected": [
+        "SDC.CLOCKREF"
+      ],
+      "observed": [
+        "SDC.CLOCKREF"
+      ],
+      "ok": true
+    },
+    {
+      "name": "unknown clock / control",
+      "expected": [],
+      "observed": [],
+      "ok": true
+    },
+    {
+      "name": "bus index on scalar / defect",
+      "expected": [
+        "SDC.BIT"
+      ],
+      "observed": [
+        "SDC.BIT"
+      ],
+      "ok": true
+    },
+    {
+      "name": "bus index on scalar / control",
+      "expected": [],
+      "observed": [],
+      "ok": true
+    },
+    {
+      "name": "misordered waveform / defect",
+      "expected": [
+        "SDC.WAVE"
+      ],
+      "observed": [
+        "SDC.WAVE"
+      ],
+      "ok": true
+    },
+    {
+      "name": "misordered waveform / control",
+      "expected": [],
+      "observed": [],
+      "ok": true
+    },
+    {
+      "name": "unsafe exception / defect",
+      "expected": [
+        "SDC.BROAD"
+      ],
+      "observed": [
+        "SDC.BROAD"
+      ],
+      "ok": true
+    },
+    {
+      "name": "unsafe exception / control",
+      "expected": [],
+      "observed": [],
+      "ok": true
+    },
+    {
+      "name": "generated ratio / defect",
+      "expected": [
+        "SDC.FACTOR"
+      ],
+      "observed": [
+        "SDC.FACTOR"
+      ],
+      "ok": true
+    },
+    {
+      "name": "generated ratio / control",
+      "expected": [],
+      "observed": [],
+      "ok": true
+    },
+    {
+      "name": "clock redefinition / defect",
+      "expected": [
+        "SDC.REDEF"
+      ],
+      "observed": [
+        "SDC.REDEF"
+      ],
+      "ok": true
+    },
+    {
+      "name": "clock redefinition / control",
+      "expected": [],
+      "observed": [],
+      "ok": true
+    },
+    {
+      "name": "electrical limit / defect",
+      "expected": [
+        "SDC.LIMIT"
+      ],
+      "observed": [
+        "SDC.LIMIT"
+      ],
+      "ok": true
+    },
+    {
+      "name": "electrical limit / control",
+      "expected": [],
+      "observed": [],
+      "ok": true
+    },
+    {
+      "name": "inactive view / defect",
+      "expected": [
+        "MMMC.REF"
+      ],
+      "observed": [
+        "MMMC.REF"
+      ],
+      "ok": true
+    },
+    {
+      "name": "inactive view / control",
+      "expected": [],
+      "observed": [],
+      "ok": true
+    },
+    {
+      "name": "power domain / defect",
+      "expected": [
+        "UPF.DOMAIN"
+      ],
+      "observed": [
+        "UPF.DOMAIN"
+      ],
+      "ok": true
+    },
+    {
+      "name": "power domain / control",
+      "expected": [],
+      "observed": [],
+      "ok": true
+    },
+    {
+      "name": "literal include / defect",
+      "expected": [
+        "PATH.MISSING"
+      ],
+      "observed": [
+        "PATH.MISSING"
+      ],
+      "ok": true
+    },
+    {
+      "name": "literal include / control",
+      "expected": [],
+      "observed": [],
+      "ok": true
+    },
+    {
+      "name": "Verilog include / defect",
+      "expected": [
+        "PATH.MISSING"
+      ],
+      "observed": [
+        "PATH.MISSING"
+      ],
+      "ok": true
+    },
+    {
+      "name": "Verilog include / control",
+      "expected": [],
+      "observed": [],
+      "ok": true
+    },
+    {
+      "name": "module closure / defect",
+      "expected": [
+        "RTL.UNTERMINATED"
+      ],
+      "observed": [
+        "RTL.UNTERMINATED"
+      ],
+      "ok": true
+    },
+    {
+      "name": "module closure / control",
+      "expected": [],
+      "observed": [],
+      "ok": true
+    },
+    {
+      "name": "module header / defect",
+      "expected": [
+        "RTL.HEADER"
+      ],
+      "observed": [
+        "RTL.HEADER"
+      ],
+      "ok": true
+    },
+    {
+      "name": "module header / control",
+      "expected": [],
+      "observed": [],
+      "ok": true
+    },
+    {
+      "name": "continuous assign semicolon / defect",
+      "expected": [
+        "RTL.SEMI"
+      ],
+      "observed": [
+        "RTL.SEMI"
+      ],
+      "ok": true
+    },
+    {
+      "name": "continuous assign semicolon / control",
+      "expected": [],
+      "observed": [],
+      "ok": true
+    },
+    {
+      "name": "block comment / defect",
+      "expected": [
+        "LEX.COMMENT"
+      ],
+      "observed": [
+        "LEX.COMMENT"
+      ],
+      "ok": true
+    },
+    {
+      "name": "block comment / control",
+      "expected": [],
+      "observed": [],
+      "ok": true
+    },
+    {
+      "name": "scope pairing / defect",
+      "expected": [
+        "RTL.SCOPE"
+      ],
+      "observed": [
+        "RTL.SCOPE"
+      ],
+      "ok": true
+    },
+    {
+      "name": "scope pairing / control",
+      "expected": [],
+      "observed": [],
+      "ok": true
+    },
+    {
+      "name": "delimiter / defect",
+      "expected": [
+        "LEX.BALANCE"
+      ],
+      "observed": [
+        "LEX.BALANCE"
+      ],
+      "ok": true
+    },
+    {
+      "name": "delimiter / control",
+      "expected": [],
+      "observed": [],
+      "ok": true
+    },
+    {
+      "name": "simulation scale / defect",
+      "expected": [
+        "RTL.TIMESCALE"
+      ],
+      "observed": [
+        "RTL.TIMESCALE"
+      ],
+      "ok": true
+    },
+    {
+      "name": "simulation scale / control",
+      "expected": [],
+      "observed": [],
+      "ok": true
+    },
+    {
+      "name": "duplicate port / defect",
+      "expected": [
+        "RTL.DUPPORT"
+      ],
+      "observed": [
+        "RTL.DUPPORT"
+      ],
+      "ok": true
+    },
+    {
+      "name": "duplicate port / control",
+      "expected": [],
+      "observed": [],
+      "ok": true
+    },
+    {
+      "name": "double driver / defect",
+      "expected": [
+        "RTL.DRIVER"
+      ],
+      "observed": [
+        "RTL.DRIVER"
+      ],
+      "ok": true
+    },
+    {
+      "name": "double driver / control",
+      "expected": [],
+      "observed": [],
+      "ok": true
+    },
+    {
+      "name": "truncated assignment / defect",
+      "expected": [
+        "RTL.TRUNC"
+      ],
+      "observed": [
+        "RTL.TRUNC"
+      ],
+      "ok": true
+    },
+    {
+      "name": "truncated assignment / control",
+      "expected": [],
+      "observed": [],
+      "ok": true
+    },
+    {
+      "name": "simple feedback / defect",
+      "expected": [
+        "RTL.LOOP"
+      ],
+      "observed": [
+        "RTL.LOOP"
+      ],
+      "ok": true
+    },
+    {
+      "name": "simple feedback / control",
+      "expected": [],
+      "observed": [],
+      "ok": true
+    },
+    {
+      "name": "cell pin / defect",
+      "expected": [
+        "NET.PIN"
+      ],
+      "observed": [
+        "NET.PIN"
+      ],
+      "ok": true
+    },
+    {
+      "name": "cell pin / control",
+      "expected": [],
+      "observed": [],
+      "ok": true
+    },
+    {
+      "name": "named port duplicate / defect",
+      "expected": [
+        "NET.DUPPIN"
+      ],
+      "observed": [
+        "NET.DUPPIN"
+      ],
+      "ok": true
+    },
+    {
+      "name": "named port duplicate / control",
+      "expected": [],
+      "observed": [],
+      "ok": true
+    },
+    {
+      "name": "missing library cell / defect",
+      "expected": [
+        "NET.UNRESOLVED"
+      ],
+      "observed": [
+        "NET.UNRESOLVED"
+      ],
+      "ok": true
+    },
+    {
+      "name": "missing library cell / control",
+      "expected": [],
+      "observed": [],
+      "ok": true
+    },
+    {
+      "name": "cell physical view / defect",
+      "expected": [
+        "NET.LEF"
+      ],
+      "observed": [
+        "NET.LEF"
+      ],
+      "ok": true
+    },
+    {
+      "name": "cell physical view / control",
+      "expected": [],
+      "observed": [],
+      "ok": true
+    },
+    {
+      "name": "cell timing view / defect",
+      "expected": [
+        "NET.LIB"
+      ],
+      "observed": [
+        "NET.LIB"
+      ],
+      "ok": true
+    },
+    {
+      "name": "cell timing view / control",
+      "expected": [],
+      "observed": [],
+      "ok": true
+    },
+    {
+      "name": "direction consistency / defect",
+      "expected": [
+        "LIB.DIRECTION"
+      ],
+      "observed": [
+        "LIB.DIRECTION"
+      ],
+      "ok": true
+    },
+    {
+      "name": "direction consistency / control",
+      "expected": [],
+      "observed": [],
+      "ok": true
+    },
+    {
+      "name": "physical pin absent / defect",
+      "expected": [
+        "LIB.PIN"
+      ],
+      "observed": [
+        "LIB.PIN"
+      ],
+      "ok": true
+    },
+    {
+      "name": "physical pin absent / control",
+      "expected": [],
+      "observed": [],
+      "ok": true
+    },
+    {
+      "name": "mixed time units / defect",
+      "expected": [
+        "LIB.TIMEUNIT"
+      ],
+      "observed": [
+        "LIB.TIMEUNIT"
+      ],
+      "ok": true
+    },
+    {
+      "name": "mixed time units / control",
+      "expected": [],
+      "observed": [],
+      "ok": true
+    },
+    {
+      "name": "DEF scale compatibility / defect",
+      "expected": [
+        "DEF.UNITS"
+      ],
+      "observed": [
+        "DEF.UNITS"
+      ],
+      "ok": true
+    },
+    {
+      "name": "DEF scale compatibility / control",
+      "expected": [],
+      "observed": [],
+      "ok": true
+    },
+    {
+      "name": "DEF design identity / defect",
+      "expected": [
+        "LINK.DESIGN"
+      ],
+      "observed": [
+        "LINK.DESIGN"
+      ],
+      "ok": true
+    },
+    {
+      "name": "DEF design identity / control",
+      "expected": [],
+      "observed": [],
+      "ok": true
+    },
+    {
+      "name": "DEF component mismatch / defect",
+      "expected": [
+        "DEF.MACRO"
+      ],
+      "observed": [
+        "DEF.MACRO"
+      ],
+      "ok": true
+    },
+    {
+      "name": "DEF component mismatch / control",
+      "expected": [],
+      "observed": [],
+      "ok": true
+    },
+    {
+      "name": "DEF port identity / defect",
+      "expected": [
+        "DEF.PORT"
+      ],
+      "observed": [
+        "DEF.PORT"
+      ],
+      "ok": true
+    },
+    {
+      "name": "DEF port identity / control",
+      "expected": [],
+      "observed": [],
+      "ok": true
+    },
+    {
+      "name": "DEF count / defect",
+      "expected": [
+        "DEF.COUNT"
+      ],
+      "observed": [
+        "DEF.COUNT"
+      ],
+      "ok": true
+    },
+    {
+      "name": "DEF count / control",
+      "expected": [],
+      "observed": [],
+      "ok": true
+    },
+    {
+      "name": "placement outside / defect",
+      "expected": [
+        "DEF.OUTSIDE"
+      ],
+      "observed": [
+        "DEF.OUTSIDE"
+      ],
+      "ok": true
+    },
+    {
+      "name": "placement outside / control",
+      "expected": [],
+      "observed": [],
+      "ok": true
+    },
+    {
+      "name": "invalid area / defect",
+      "expected": [
+        "DEF.DIE"
+      ],
+      "observed": [
+        "DEF.DIE"
+      ],
+      "ok": true
+    },
+    {
+      "name": "invalid area / control",
+      "expected": [],
+      "observed": [],
+      "ok": true
+    },
+    {
+      "name": "DEF site / defect",
+      "expected": [
+        "LEF.SITE"
+      ],
+      "observed": [
+        "LEF.SITE"
+      ],
+      "ok": true
+    },
+    {
+      "name": "DEF site / control",
+      "expected": [],
+      "observed": [],
+      "ok": true
+    },
+    {
+      "name": "LEF size / defect",
+      "expected": [
+        "LEF.SIZE"
+      ],
+      "observed": [
+        "LEF.SIZE"
+      ],
+      "ok": true
+    },
+    {
+      "name": "LEF size / control",
+      "expected": [],
+      "observed": [],
+      "ok": true
+    },
+    {
+      "name": "LEF grid / defect",
+      "expected": [
+        "LEF.GRID"
+      ],
+      "observed": [
+        "LEF.GRID"
+      ],
+      "ok": true
+    },
+    {
+      "name": "LEF grid / control",
+      "expected": [],
+      "observed": [],
+      "ok": true
+    },
+    {
+      "name": "layer match / defect",
+      "expected": [
+        "LEF.LAYER"
+      ],
+      "observed": [
+        "LEF.LAYER"
+      ],
+      "ok": true
+    },
+    {
+      "name": "layer match / control",
+      "expected": [],
+      "observed": [],
+      "ok": true
+    },
+    {
+      "name": "SPICE boundaries / defect",
+      "expected": [
+        "SPICE.END"
+      ],
+      "observed": [
+        "SPICE.END"
+      ],
+      "ok": true
+    },
+    {
+      "name": "SPICE boundaries / control",
+      "expected": [],
+      "observed": [],
+      "ok": true
+    },
+    {
+      "name": "SPEF incomplete / defect",
+      "expected": [
+        "RC.END"
+      ],
+      "observed": [
+        "RC.END"
+      ],
+      "ok": true
+    },
+    {
+      "name": "SPEF incomplete / control",
+      "expected": [],
+      "observed": [],
+      "ok": true
+    },
+    {
+      "name": "SPEF negative cap / defect",
+      "expected": [
+        "RC.CAP"
+      ],
+      "observed": [
+        "RC.CAP"
+      ],
+      "ok": true
+    },
+    {
+      "name": "SPEF negative cap / control",
+      "expected": [],
+      "observed": [],
+      "ok": true
+    },
+    {
+      "name": "SPEF unit / defect",
+      "expected": [
+        "RC.UNIT"
+      ],
+      "observed": [
+        "RC.UNIT"
+      ],
+      "ok": true
+    },
+    {
+      "name": "SPEF unit / control",
+      "expected": [],
+      "observed": [],
+      "ok": true
+    },
+    {
+      "name": "DRC counts / defect",
+      "expected": [
+        "RPT.DRC"
+      ],
+      "observed": [
+        "RPT.DRC"
+      ],
+      "ok": true
+    },
+    {
+      "name": "DRC counts / control",
+      "expected": [],
+      "observed": [],
+      "ok": true
+    },
+    {
+      "name": "Antenna counts / defect",
+      "expected": [
+        "RPT.ANTENNA"
+      ],
+      "observed": [
+        "RPT.ANTENNA"
+      ],
+      "ok": true
+    },
+    {
+      "name": "Antenna counts / control",
+      "expected": [],
+      "observed": [],
+      "ok": true
+    },
+    {
+      "name": "CDC counts / defect",
+      "expected": [
+        "RPT.CDC"
+      ],
+      "observed": [
+        "RPT.CDC"
+      ],
+      "ok": true
+    },
+    {
+      "name": "CDC counts / control",
+      "expected": [],
+      "observed": [],
+      "ok": true
+    },
+    {
+      "name": "RDC counts / defect",
+      "expected": [
+        "RPT.RDC"
+      ],
+      "observed": [
+        "RPT.RDC"
+      ],
+      "ok": true
+    },
+    {
+      "name": "RDC counts / control",
+      "expected": [],
+      "observed": [],
+      "ok": true
+    },
+    {
+      "name": "EM counts / defect",
+      "expected": [
+        "RPT.EM"
+      ],
+      "observed": [
+        "RPT.EM"
+      ],
+      "ok": true
+    },
+    {
+      "name": "EM counts / control",
+      "expected": [],
+      "observed": [],
+      "ok": true
+    },
+    {
+      "name": "lint counts / defect",
+      "expected": [
+        "RPT.LINT"
+      ],
+      "observed": [
+        "RPT.LINT"
+      ],
+      "ok": true
+    },
+    {
+      "name": "lint counts / control",
+      "expected": [],
+      "observed": [],
+      "ok": true
+    },
+    {
+      "name": "DFT counts / defect",
+      "expected": [
+        "RPT.DFT"
+      ],
+      "observed": [
+        "RPT.DFT"
+      ],
+      "ok": true
+    },
+    {
+      "name": "DFT counts / control",
+      "expected": [],
+      "observed": [],
+      "ok": true
+    },
+    {
+      "name": "routing counts / defect",
+      "expected": [
+        "RPT.ROUTE"
+      ],
+      "observed": [
+        "RPT.ROUTE"
+      ],
+      "ok": true
+    },
+    {
+      "name": "routing counts / control",
+      "expected": [],
+      "observed": [],
+      "ok": true
+    },
+    {
+      "name": "max_transition counts / defect",
+      "expected": [
+        "RPT.DRCTIMING"
+      ],
+      "observed": [
+        "RPT.DRCTIMING"
+      ],
+      "ok": true
+    },
+    {
+      "name": "max_transition counts / control",
+      "expected": [],
+      "observed": [],
+      "ok": true
+    },
+    {
+      "name": "STA setup / defect",
+      "expected": [
+        "STA.NEGATIVE"
+      ],
+      "observed": [
+        "STA.NEGATIVE"
+      ],
+      "ok": true
+    },
+    {
+      "name": "STA setup / control",
+      "expected": [],
+      "observed": [],
+      "ok": true
+    },
+    {
+      "name": "STA hold / defect",
+      "expected": [
+        "STA.NEGATIVE"
+      ],
+      "observed": [
+        "STA.NEGATIVE"
+      ],
+      "ok": true
+    },
+    {
+      "name": "STA hold / control",
+      "expected": [],
+      "observed": [],
+      "ok": true
+    },
+    {
+      "name": "STA unconstrained / defect",
+      "expected": [
+        "RPT.UC"
+      ],
+      "observed": [
+        "RPT.UC"
+      ],
+      "ok": true
+    },
+    {
+      "name": "STA unconstrained / control",
+      "expected": [],
+      "observed": [],
+      "ok": true
+    },
+    {
+      "name": "STA summary / defect",
+      "expected": [
+        "STA.NEGATIVE"
+      ],
+      "observed": [
+        "STA.NEGATIVE"
+      ],
+      "ok": true
+    },
+    {
+      "name": "STA summary / control",
+      "expected": [],
+      "observed": [],
+      "ok": true
+    },
+    {
+      "name": "simulation UVM / defect",
+      "expected": [
+        "RPT.SIM"
+      ],
+      "observed": [
+        "RPT.SIM"
+      ],
+      "ok": true
+    },
+    {
+      "name": "simulation UVM / control",
+      "expected": [],
+      "observed": [],
+      "ok": true
+    },
+    {
+      "name": "LVS result / defect",
+      "expected": [
+        "RPT.FAIL"
+      ],
+      "observed": [
+        "RPT.FAIL"
+      ],
+      "ok": true
+    },
+    {
+      "name": "LVS result / control",
+      "expected": [],
+      "observed": [],
+      "ok": true
+    },
+    {
+      "name": "formal result / defect",
+      "expected": [
+        "RPT.FAIL"
+      ],
+      "observed": [
+        "RPT.FAIL"
+      ],
+      "ok": true
+    },
+    {
+      "name": "formal result / control",
+      "expected": [],
+      "observed": [],
+      "ok": true
+    },
+    {
+      "name": "IR budget / defect",
+      "expected": [
+        "SPEC.METRIC"
+      ],
+      "observed": [
+        "SPEC.METRIC"
+      ],
+      "ok": true
+    },
+    {
+      "name": "IR budget / control",
+      "expected": [],
+      "observed": [],
+      "ok": true
+    },
+    {
+      "name": "skew target / defect",
+      "expected": [
+        "SPEC.METRIC"
+      ],
+      "observed": [
+        "SPEC.METRIC"
+      ],
+      "ok": true
+    },
+    {
+      "name": "skew target / control",
+      "expected": [],
+      "observed": [],
+      "ok": true
+    },
+    {
+      "name": "power budget / defect",
+      "expected": [
+        "SPEC.METRIC"
+      ],
+      "observed": [
+        "SPEC.METRIC"
+      ],
+      "ok": true
+    },
+    {
+      "name": "power budget / control",
+      "expected": [],
+      "observed": [],
+      "ok": true
+    },
+    {
+      "name": "functional coverage / defect",
+      "expected": [
+        "SPEC.METRIC"
+      ],
+      "observed": [
+        "SPEC.METRIC"
+      ],
+      "ok": true
+    },
+    {
+      "name": "functional coverage / control",
+      "expected": [],
+      "observed": [],
+      "ok": true
+    },
+    {
+      "name": "three-stage RTL cycle / defect",
+      "expected": [
+        "RTL.LOOP"
+      ],
+      "observed": [
+        "RTL.LOOP"
+      ],
+      "ok": true
+    },
+    {
+      "name": "three-stage RTL cycle / control",
+      "expected": [],
+      "observed": [],
+      "ok": true
+    },
+    {
+      "name": "Liberty combinational loop / defect",
+      "expected": [
+        "RTL.LOOP"
+      ],
+      "observed": [
+        "RTL.LOOP"
+      ],
+      "ok": true
+    },
+    {
+      "name": "Liberty combinational loop / control",
+      "expected": [],
+      "observed": [],
+      "ok": true
+    },
+    {
+      "name": "two mapped outputs / defect",
+      "expected": [
+        "NET.DRIVERS"
+      ],
+      "observed": [
+        "NET.DRIVERS"
+      ],
+      "ok": true
+    },
+    {
+      "name": "two mapped outputs / control",
+      "expected": [],
+      "observed": [],
+      "ok": true
+    },
+    {
+      "name": "cross-corner view consistency / defect",
+      "expected": [
+        "LIB.CORNER"
+      ],
+      "observed": [
+        "LIB.CORNER"
+      ],
+      "ok": true
+    },
+    {
+      "name": "cross-corner view consistency / control",
+      "expected": [],
+      "observed": [],
+      "ok": true
+    },
+    {
+      "name": "register breaks feedback",
+      "expected": [],
+      "observed": [],
+      "ok": true
+    },
+    {
+      "name": "CDC waived counts",
+      "expected": [],
+      "observed": [],
+      "ok": true
+    },
+    {
+      "name": "different units, same target",
+      "expected": [],
+      "observed": [],
+      "ok": true
+    },
+    {
+      "name": "negative output delay allowed",
+      "expected": [],
+      "observed": [],
+      "ok": true
+    },
+    {
+      "name": "multi-line Tcl",
+      "expected": [],
+      "observed": [],
+      "ok": true
+    },
+    {
+      "name": "negative temperature corner allowed",
+      "expected": [],
+      "observed": [],
+      "ok": true
+    }
+  ]
+}

@@ -1,0 +1,211 @@
+{
+  "summary": {
+    "description": "Synthetic development stress tests. No commercial tool data.",
+    "defects": 20,
+    "detected": 20,
+    "controls": 20,
+    "controlsWithFindings": 0
+  },
+  "rows": [
+    {
+      "name": "Tcl set variables",
+      "expected": "SDC.TARGET",
+      "defect": [
+        "SDC.TARGET"
+      ],
+      "control": [],
+      "detected": true,
+      "cleanControl": true
+    },
+    {
+      "name": "Tcl expression",
+      "expected": "SDC.TARGET",
+      "defect": [
+        "SDC.TARGET"
+      ],
+      "control": [],
+      "detected": true,
+      "cleanControl": true
+    },
+    {
+      "name": "Escaped Tcl line continuation",
+      "expected": "SDC.PORT",
+      "defect": [
+        "SDC.PORT"
+      ],
+      "control": [],
+      "detected": true,
+      "cleanControl": true
+    },
+    {
+      "name": "Bus bit range",
+      "expected": "SDC.BIT",
+      "defect": [
+        "SDC.BIT"
+      ],
+      "control": [],
+      "detected": true,
+      "cleanControl": true
+    },
+    {
+      "name": "Quoted pin names",
+      "expected": "NET.PIN",
+      "defect": [
+        "NET.PIN"
+      ],
+      "control": [],
+      "detected": true,
+      "cleanControl": true
+    },
+    {
+      "name": "Literal concatenation truncation",
+      "expected": "RTL.TRUNC",
+      "defect": [
+        "RTL.TRUNC"
+      ],
+      "control": [],
+      "detected": true,
+      "cleanControl": true
+    },
+    {
+      "name": "Two separate generate blocks",
+      "expected": "NET.DUPINST",
+      "defect": [
+        "NET.DUPINST"
+      ],
+      "control": [],
+      "detected": true,
+      "cleanControl": true
+    },
+    {
+      "name": "Negative exponential slack",
+      "expected": "STA.NEGATIVE",
+      "defect": [
+        "STA.NEGATIVE"
+      ],
+      "control": [],
+      "detected": true,
+      "cleanControl": true
+    },
+    {
+      "name": "Timing table with separator",
+      "expected": "STA.NEGATIVE",
+      "defect": [
+        "STA.NEGATIVE"
+      ],
+      "control": [],
+      "detected": true,
+      "cleanControl": true
+    },
+    {
+      "name": "Compound status",
+      "expected": "RPT.FAIL",
+      "defect": [
+        "RPT.FAIL"
+      ],
+      "control": [],
+      "detected": true,
+      "cleanControl": true
+    },
+    {
+      "name": "Zero unwaived DRC",
+      "expected": "RPT.DRC",
+      "defect": [
+        "RPT.DRC"
+      ],
+      "control": [],
+      "detected": true,
+      "cleanControl": true
+    },
+    {
+      "name": "Quoted absolute include",
+      "expected": "PATH.MISSING",
+      "defect": [
+        "PATH.MISSING"
+      ],
+      "control": [],
+      "detected": true,
+      "cleanControl": true
+    },
+    {
+      "name": "Truncated LEF macro",
+      "expected": "LEF.END",
+      "defect": [
+        "LEF.END"
+      ],
+      "control": [],
+      "detected": true,
+      "cleanControl": true
+    },
+    {
+      "name": "Multi-corner Liberty",
+      "expected": "LIB.CORNER",
+      "defect": [
+        "LIB.CORNER"
+      ],
+      "control": [],
+      "detected": true,
+      "cleanControl": true
+    },
+    {
+      "name": "Frequency and clock units",
+      "expected": "SDC.TARGET",
+      "defect": [
+        "SDC.TARGET"
+      ],
+      "control": [],
+      "detected": true,
+      "cleanControl": true
+    },
+    {
+      "name": "Current source path",
+      "expected": "PATH.MISSING",
+      "defect": [
+        "PATH.MISSING"
+      ],
+      "control": [],
+      "detected": true,
+      "cleanControl": true
+    },
+    {
+      "name": "Multiple SPICE subcircuits",
+      "expected": "SPICE.END",
+      "defect": [
+        "SPICE.END"
+      ],
+      "control": [],
+      "detected": true,
+      "cleanControl": true
+    },
+    {
+      "name": "Parameterized width",
+      "expected": "RTL.TRUNC",
+      "defect": [
+        "RTL.TRUNC"
+      ],
+      "control": [],
+      "detected": true,
+      "cleanControl": true
+    },
+    {
+      "name": "External constraints",
+      "expected": "SDC.CLOCKREF",
+      "defect": [
+        "SDC.CLOCKREF"
+      ],
+      "control": [],
+      "detected": true,
+      "cleanControl": true
+    },
+    {
+      "name": "Unmatched named block",
+      "expected": "RTL.SCOPE",
+      "defect": [
+        "RTL.SCOPE"
+      ],
+      "control": [],
+      "detected": true,
+      "cleanControl": true
+    }
+  ]
+}

@@ -1,0 +1,14 @@
+{
+ "name":"Illustrative location labels for the FIFO example only",
+ "exhaustive":true,
+ "labels":[
+  {"code":"RTL.TRUNC","file":"packet_fifo.sv","line":7},
+  {"code":"SDC.TARGET","file":"functional.sdc","line":2},
+  {"code":"SDC.PORT","file":"functional.sdc","line":4},
+  {"code":"MMMC.REF","file":"modes.mmmc","line":6},
+  {"code":"NET.PIN","file":"packet_fifo_mapped.v","line":3},
+  {"code":"NET.UNRESOLVED","file":"packet_fifo_mapped.v","line":4},
+  {"code":"DEF.UNITS","file":"packet_fifo.def","line":3},
+  {"code":"LINK.DESIGN","file":"extracted.spef","line":2}
+ ]
+}

@@ -1,0 +1,108 @@
+'use strict';
+const {analyze}=require('../checker.cjs');
+const fs=require('node:fs');
+const rows=[];
+function check(name,files,want=[],opt={}){
+ const actual=analyze(Object.entries(files).map(([path,text])=>({path,text})),opt);
+ const got=actual.issues.map(x=>x.code).sort(),need=want.slice().sort();
+ const invalid=actual.files.filter(f=>f.state==='Partial').map(x=>x.notes);
+ const ok=!invalid.length&&got.join(',')===need.join(',');
+ rows.push({name,expected:need,observed:got,ok});if(!ok)console.log('FAIL',name,need,got,invalid);
+}
+function pair(label,rule,a,b,opt={}){
+ check(label+' / defect',a,[rule],opt);check(label+' / control',b,[],opt)
+}
+const top='module cpu(input logic clk, input [7:0] a, output logic q);\nendmodule';
+const input=(key,text,others={})=>({[key]:text,...others});
+function vary(label,rule,file,bad,good,others={},opts={}){
+ pair(label,rule,input(file,bad,others),input(file,good,others),opts)
+}
+const soc={'cpu.sv':top},lib='library(demo) {time_unit : "1ns";cell (BUF) {pin(A){direction : input;} pin(Y){direction: output;}}}',lef='MACRO BUF\n SIZE 1 BY 2 ;\n PIN A\n DIRECTION INPUT ;\n END A\n PIN Y\n DIRECTION OUTPUT ;\n END Y\nEND BUF\nEND LIBRARY',tech='UNITS\n DATABASE MICRONS 2000 ;\nEND UNITS\nLAYER M1\n TYPE ROUTING ;\n WIDTH 0.08 ;\nEND M1\nSITE CORE\n SIZE 1 BY 2 ;\nEND CORE\nEND LIBRARY';
+const def='DESIGN cpu ;\nUNITS DISTANCE MICRONS 1000 ;\nDIEAREA ( 0 0 ) ( 1000 1000 ) ;\nROW R0 CORE 0 0 N DO 10 BY 1 STEP 1 0 ;\nCOMPONENTS 1 ;\n- U0 BUF + FIXED ( 5 5 ) N ;\nEND COMPONENTS\nPINS 1 ;\n- clk + DIRECTION INPUT ;\nEND PINS\nEND DESIGN';
+const views={'std.lib':lib,'abc.lef':lef,'tech.tlef':tech};
+const sdc='create_clock -name sys -period 10 [get_ports clk]';
+const target={'goals.md':'Top module: cpu\nTarget frequency: 100 MHz',...soc};
+vary('spec top','SPEC.TOP','spec.txt','Top: gpu','Top: cpu',soc);
+vary('invalid JSON','SPEC.JSON','req.json','{"top":"core",}','{"top":"core"}');
+vary('negative period target','SPEC.RANGE','goals.csv','clock_period_ns,-2','clock_period_ns,2');
+vary('spec disagreement','SPEC.CONFLICT','spec.md','Frequency: 200 MHz\nPeriod: 10 ns','Frequency: 200 MHz\nPeriod: 5 ns');
+vary('technology hint','PDK.NODE','targets.spec','Node: 45 nm','Node: 130 nm',{'sky130_tt.lib':lib});
+vary('clock unit equivalence','SDC.TARGET','top.sdc',sdc.replace('10','5000'),sdc.replace('10','10000'),target,{timeUnit:'ps'});
+vary('clock period','SDC.TARGET','top.sdc',sdc.replace('10','11'),sdc,{...target,...views});
+vary('zero clock','SDC.PERIOD','top.sdc',sdc.replace('10','0'),sdc,soc);
+vary('bad port','SDC.PORT','top.sdc',sdc.replace('ports clk','ports clkk'),sdc,soc);
+vary('wrong I/O delay','SDC.DIRECTION','top.sdc',sdc+'\nset_input_delay 2 -clock sys [get_ports q]',sdc+'\nset_output_delay 2 -clock sys [get_ports q]',soc);
+vary('unknown clock','SDC.CLOCKREF','top.sdc',sdc+'\nset_input_delay 2 -clock other [get_ports {a[1]}]',sdc+'\nset_input_delay 2 -clock sys [get_ports {a[1]}]',soc);
+vary('bus index on scalar','SDC.BIT','top.sdc','set_load 1 [get_ports {q[1]}]','set_load 1 [get_ports {a[1]}]',soc);
+vary('misordered waveform','SDC.WAVE','top.sdc',sdc+' -waveform {7 3}',sdc+' -waveform {0 5}');
+vary('unsafe exception','SDC.BROAD','top.sdc','set_false_path -from [all_inputs]','set_false_path -from [get_ports rst]');
+vary('generated ratio','SDC.FACTOR','top.sdc','create_generated_clock -divide_by 0 clk','create_generated_clock -divide_by 2 clk');
+vary('clock redefinition','SDC.REDEF','design.sdc',sdc+'\n'+sdc.replace('10','20'),sdc);
+vary('electrical limit','SDC.LIMIT','top.sdc','set_max_transition -1 [current_design]','set_max_transition 1 [current_design]');
+vary('inactive view','MMMC.REF','view.tcl','create_analysis_view -name slow\nset_analysis_view -setup bad','create_analysis_view -name slow\nset_analysis_view -setup slow');
+vary('power domain','UPF.DOMAIN','cpu.upf','create_power_domain CPU\nset_isolation iso -domain MCU','create_power_domain CPU\nset_isolation iso -domain CPU');
+vary('literal include','PATH.MISSING','run.tcl','read_verilog core.sv','read_verilog cpu.sv',soc);
+vary('Verilog include','PATH.MISSING','core.v','\x60include "bad.vh"\n'+top,'\x60include "ports.vh"\n'+top,{'ports.vh':'// external header'});
+vary('module closure','RTL.UNTERMINATED','cpu.sv',top.replace('endmodule','// endmodule'),top);
+vary('module header','RTL.HEADER','cpu.sv',top.replace(');',')'),top);
+vary('continuous assign semicolon','RTL.SEMI','cpu.sv',top.replace('endmodule','assign q=a[0]\nendmodule'),top.replace('endmodule','assign q=a[0];\nendmodule'));
+vary('block comment','LEX.COMMENT','cpu.sv',top+'\n/* never closed',top+'\n/* module broken; */');
+vary('scope pairing','RTL.SCOPE','cpu.sv',top.replace('endmodule','always_comb begin q=a[0];\nendmodule'),top.replace('endmodule','always_comb begin q=a[0]; end\nendmodule'));
+vary('delimiter','LEX.BALANCE','cpu.sdc','set_load 2 [get_ports clk','set_load 2 [get_ports clk]');
+vary('simulation scale','RTL.TIMESCALE','cpu.sv','\x60timescale 1ps/1ns\n'+top,'\x60timescale 1ns/1ps\n'+top);
+vary('duplicate port','RTL.DUPPORT','cpu.sv','module cpu(input a,input a);endmodule','module cpu(input a,input b);endmodule');
+vary('double driver','RTL.DRIVER','cpu.v',top.replace('endmodule','assign q=a[0];assign q=a[1];endmodule'),top.replace('endmodule','assign q=a[0];endmodule'));
+vary('truncated assignment','RTL.TRUNC','cpu.v',top.replace('endmodule','assign q=a;endmodule'),top.replace('endmodule','assign q=a[0];endmodule'));
+vary('simple feedback','RTL.LOOP','cpu.v',top.replace('endmodule','assign q=q;endmodule'),top.replace('endmodule','assign q=clk;endmodule'));
+const gate='module cpu(input clk, output q);\n BUF b (.A(clk),.Y(q));\nendmodule';
+vary('cell pin','NET.PIN','cpu_mapped.v',gate.replace('.Y(','.Z('),gate,views);
+vary('named port duplicate','NET.DUPPIN','cpu_mapped.v',gate.replace('.Y(','.A('),gate,views);
+vary('missing library cell','NET.UNRESOLVED','cpu_mapped.v',gate.replace('BUF','INV'),gate,views);
+vary('cell physical view','NET.LEF','std.lef',lef.replaceAll('BUF','BUFx'),lef,{'std.lib':lib,'mapped.v':gate});
+vary('cell timing view','NET.LIB','std.lib',lib.replace('BUF','BUFx'),lib,{'std.lef':lef,'mapped.v':gate});
+vary('direction consistency','LIB.DIRECTION','std.lef',lef.replace('OUTPUT','INPUT'),lef,{'std.lib':lib});
+vary('physical pin absent','LIB.PIN','std.lef',lef.replaceAll(' Y',' Z'),lef,{'std.lib':lib});
+vary('mixed time units','LIB.TIMEUNIT','fast.lib',lib.replace('1ns','1ps'),lib,{'slow.lib':lib});
+vary('DEF scale compatibility','DEF.UNITS','floor.def',def.replace('MICRONS 1000','MICRONS 1500'),def,views);
+vary('DEF design identity','LINK.DESIGN','floor.def',def.replace('DESIGN cpu','DESIGN bad'),def,{...soc,...views});
+vary('DEF component mismatch','DEF.MACRO','floor.def',def.replace('U0 BUF','U0 BUF2'),def,views);
+vary('DEF port identity','DEF.PORT','floor.def',def.replace('- clk','- clka'),def,soc);
+vary('DEF count','DEF.COUNT','floor.def',def.replace('COMPONENTS 1','COMPONENTS 2'),def);
+vary('placement outside','DEF.OUTSIDE','floor.def',def.replace('5 5','1500 5'),def);
+vary('invalid area','DEF.DIE','floor.def',def.replace('1000 1000','0 1000'),def.replace('1000 1000','2000 1000'));
+vary('DEF site','LEF.SITE','floor.def',def.replace('R0 CORE','R0 OTHER'),def,views);
+vary('LEF size','LEF.SIZE','std.lef',lef.replace('1 BY','-1 BY'),lef);
+vary('LEF grid','LEF.GRID','u.tlef','MANUFACTURINGGRID 0 ;','MANUFACTURINGGRID 0.005 ;');
+vary('layer match','LEF.LAYER','c.lef','MACRO a\nPIN A\nPORT\nLAYER M2 ;\nEND\nEND A\nEND a','MACRO a\nPIN A\nPORT\nLAYER M1 ;\nEND\nEND A\nEND a',{'t.tlef':tech});
+vary('SPICE boundaries','SPICE.END','cell.sp','.SUBCKT mux a b\n.ENDS mux2','.SUBCKT mux a b\n.ENDS mux');
+vary('SPEF incomplete','RC.END','cpu.spef','*D_NET n1 0.04','*D_NET n1 0.04\n*END');
+vary('SPEF negative cap','RC.CAP','cpu.spef','*D_NET n1 -1\n*END','*D_NET n1 0.04\n*END');
+vary('SPEF unit','RC.UNIT','cpu.spef','*C_UNIT 0 PF','*C_UNIT 1 PF');
+for(const [tag,rule]of [['DRC','DRC'],['Antenna','ANTENNA'],['CDC','CDC'],['RDC','RDC'],['EM','EM'],['lint','LINT'],['DFT','DFT'],['routing','ROUTE'],['max_transition','DRCTIMING']])
+ vary(tag+' counts','RPT.'+rule,'run.rpt',tag+' violations: 4',tag+' violations: 0');
+vary('STA setup','STA.NEGATIVE','sta.rpt','Setup WNS: -0.002 ns','Setup WNS: 0.002 ns');
+vary('STA hold','STA.NEGATIVE','hold.rpt','slack (VIOLATED) -0.101','slack (MET) 0.100');
+vary('STA unconstrained','RPT.UC','sta.rpt','Unconstrained endpoints: 2','Unconstrained endpoints: 0');
+vary('STA summary','STA.NEGATIVE','setup.rpt','WNS(ns) TNS(ns)\n-0.1 -1.24','WNS(ns) TNS(ns)\n0.1 0');
+vary('simulation UVM','RPT.SIM','sim.log','UVM_ERROR : 3','UVM_ERROR : 0');
+vary('LVS result','RPT.FAIL','lvs.rpt','LVS: INCORRECT','LVS: CORRECT');
+vary('formal result','RPT.FAIL','lec.rpt','Equivalence FAILED','Equivalence PASSED');
+vary('IR budget','SPEC.METRIC','power.rpt','Worst IR drop: 0.08 V','Worst IR drop: 0.05 V',{'spec.md':'Max IR drop: 60 mV'});
+vary('skew target','SPEC.METRIC','cts.rpt','Clock skew: 280 ps','Clock skew: 120 ps',{'spec.md':'Max skew: 0.15 ns'});
+vary('power budget','SPEC.METRIC','power.rpt','Total power: 0.008 W','Total power: 0.004 W',{'spec.md':'Power budget: 5 mW'});
+vary('functional coverage','SPEC.METRIC','coverage.rpt','Coverage: 87 %','Coverage: 99 %',{'spec.md':'Coverage: 95 %'});
+const chain='module wrap(input clk, output q);\n wire n1,n2;\n BUF b0 (.A(clk),.Y(n1));\n BUF b1 (.A(n1),.Y(n2));\n BUF b2 (.A(n2),.Y(q));\nendmodule';
+const comb=lib.replace('direction: output;', 'direction: output; function : "A";');
+vary('three-stage RTL cycle','RTL.LOOP','core.v','module c;assign a=b;assign b=c;assign c=~a;endmodule','module c;assign a=b;assign b=c;assign c=~d;endmodule');
+vary('Liberty combinational loop','RTL.LOOP','mapped.v',chain.replace('.A(clk)','.A(q)'),chain,{'tt.lib':comb});
+vary('two mapped outputs','NET.DRIVERS','mapped.v',chain.replace('.Y(q)','.Y(n1)'),chain,{'tt.lib':lib.replace('direction: output;', 'direction: output; function : "1";')});
+vary('cross-corner view consistency','LIB.CORNER','ss.lib',lib.replace('pin(Y)','pin(Z)'),lib,{'tt.lib':lib});
+check('register breaks feedback',{'mapped.v':chain.replace('.A(clk)','.A(q)'),'cells.lib':comb.replace('cell (BUF) {','cell (BUF) {ff(IQ,IQN) {next_state : "A";} ')});
+check('CDC waived counts',{'review.rpt':'CDC waived violations: 10\nDRC violations: 0\nLVS: PASSED'});
+check('different units, same target',{'goals.json':'{"top":"cpu","frequency_ghz":0.1}','cpu.sv':top,'timing.sdc':'set_units -time ps\nset P 10000\ncreate_clock -period $P [get_ports clk]'});
+check('negative output delay allowed',{'d.sdc':'set_output_delay -min -0.3 [get_ports q]',...soc});
+check('multi-line Tcl',{'d.sdc':'create_clock -name sys -period 10 '+String.fromCharCode(92)+'\n [get_ports {clk}]',...soc});
+check('negative temperature corner allowed',{'ss.lib':lib.replace('time_unit','nom_temperature : -40; time_unit')});
+const ok=rows.filter(x=>x.ok).length;
+console.log(ok+'/'+rows.length+' matched expected findings');fs.writeFileSync('tests/results.json',JSON.stringify({suite:'Synthetic development cases only',total:rows.length,passed:ok,rows},null,2));
+process.exitCode=ok===rows.length?0:1;
