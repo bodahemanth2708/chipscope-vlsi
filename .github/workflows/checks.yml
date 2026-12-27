@@ -1,0 +1,38 @@
+name: Static checks and HDL references
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  static:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 6
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - name: Rebuild and verify browser and CLI outputs
+        run: |
+          node build.cjs
+          git diff --exit-code -- index.html ChipScope.html checker.cjs
+      - name: Test rules, controls, locations and CI policies
+        run: |
+          node tests/regression.cjs
+          node tests/edge-cases.cjs
+          node -e "const s=require('./tests/edge-results.json').summary; if(s.controlsWithFindings || s.detected!==s.defects)process.exit(1)"
+          node validation-tests.cjs
+          node tests/audit.cjs
+  reference:
+    if: github.event_name != 'pull_request'
+    needs: static
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - name: Compare synthetic HDL examples against pinned Yosys
+        run: node tests/reference.cjs
