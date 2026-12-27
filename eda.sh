@@ -18,7 +18,9 @@ export WORK_HOME=/out/work
 mkdir -p "$WORK_HOME"
 # Never reuse another run's results. The launcher creates an empty output directory.
 set +e
-make DESIGN_CONFIG="$cfg" WORK_HOME="$WORK_HOME" NUM_CORES=4 FLOW_VARIANT=base > /out/flow.log 2>&1
+goals=()
+if [[ "$2" == "probe" ]]; then goals=(synth); fi
+make "${goals[@]}" DESIGN_CONFIG="$cfg" WORK_HOME="$WORK_HOME" NUM_CORES=4 FLOW_VARIANT=base > /out/flow.log 2>&1
 rc=$?
 set -e
 tail -n 20 /out/flow.log

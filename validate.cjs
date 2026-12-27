@@ -22,6 +22,7 @@ function assess(dir){
    const found=Object.entries(data).filter(([k,v])=>re.test(k)&&typeof v==='number'&&Number.isFinite(v)&&Math.abs(v)<1e20);
    if(found.length===1)metrics[label]={key:found[0][0],value:found[0][1]};
  }
+ if(!model)throw Error('No run.json. Supply the runner output folder.');
  const summary={model,tools:[get('yosys.txt'),get('openroad.txt')],config:get('config.txt').split(/\s+/)[0],
     completed,gds,metrics,control:null,trials:[],limitations:'Controlled edits test cell and pin recognition only. Sign-off and production accuracy are unmeasured.'};
  const refs=obj('reference.json')||[];
@@ -50,8 +51,8 @@ function assess(dir){
  summary.confirmed=evaluated.length;
  summary.caught=evaluated.filter(t=>t.match).length;
  const c=summary.control;
- const lines=['ChipScope EDA record v1','Design: '+model.design,'Image: '+model.image,...summary.tools,
- 'Config SHA256: '+summary.config,'Flow completed: '+(completed?'yes':'no'),'Final stream present: '+(gds?'yes':'no')];
+ const lines=['ChipScope EDA record v1','Design: '+model.design,'Scope: '+(model.mode==='probe'?'Synthesis and link tests only':'Implementation and link tests'),'Image: '+model.image,...summary.tools,
+ 'Config SHA256: '+summary.config,'Flow completed: '+(completed?'yes':'no'),'Final stream present: '+(model.mode==='probe'?'outside scope':gds?'yes':'no')];
  for(const [k,v] of Object.entries(metrics)){
    const key={'Setup slack':'Setup worst slack','Hold slack':'Hold worst slack','Route DRC':'DRC violations'}[k]||k;
    lines.push(key+': '+v.value+' ['+v.key+']');
@@ -69,21 +70,23 @@ function assess(dir){
  console.log(lines.join('\n'));
  console.log('Control and cases:',JSON.stringify({control:c,trials:summary.trials}));
  if(process.env.GITHUB_STEP_SUMMARY&&['ibex','gcd'].includes(model.design)){
-  fs.appendFileSync(process.env.GITHUB_STEP_SUMMARY,'## '+model.design+' · reference run\n\n    '+lines.join('\n    ')+'\n\n'+summary.trials.map(t=>'  - '+t.tag+' line '+t.line+': '+(!t.valid||!t.confirmed?'inconclusive':t.match?'detected':'missed')).join('\n')+'\n');
+  fs.appendFileSync(process.env.GITHUB_STEP_SUMMARY,'## '+model.design+' Â· reference run\n\n    '+lines.join('\n    ')+'\n\n'+summary.trials.map(t=>'  - '+t.tag+' line '+t.line+': '+(!t.valid||!t.confirmed?'inconclusive':t.match?'detected':'missed')).join('\n')+'\n');
  }
  return summary;
 }
 function qualify(x){
- if(!x.completed||!x.gds||!x.metrics['Setup slack']||!x.metrics['Hold slack']||!x.metrics['Route DRC'])return false;
+ if(!x.completed)return false;
+ if(x.model.mode!=='probe'&&(!x.gds||!x.metrics['Setup slack']||!x.metrics['Hold slack']||!x.metrics['Route DRC']))return false;
  if(x.ingestion.timingErrors!==x.ingestion.expectedTimingErrors||x.ingestion.routeErrors!==x.ingestion.expectedRouteErrors)return false;
  if(x.model.design==='trusted')return true;
+ if(x.control?.byRule?.['LEX.COMMENT'])return false;
  return x.control?.valid&&x.control.yosysAccepted&&x.control.unexpected===0&&x.confirmed===6&&x.caught===6&&x.trials.every(t=>t.extra===0);
 }
 function run(){
  const [verb,design,dest,input]=process.argv.slice(2);
  if(verb==='analyze'&&design)return assess(path.resolve(design));
- if(verb!=='run'||!['ibex','gcd','trusted'].includes(design)||!dest||design==='trusted'&&!input)
-  throw Error('Usage: node validate.cjs run gcd|ibex OUTPUT  OR  node validate.cjs run trusted OUTPUT TRUSTED_ORFS_FOLDER  OR  node validate.cjs analyze OUTPUT');
+ if(!['run','probe'].includes(verb)||verb==='probe'&&design==='trusted'||!['ibex','gcd','trusted'].includes(design)||!dest||design==='trusted'&&!input)
+  throw Error('Usage: node validate.cjs run|probe gcd|ibex OUTPUT  OR  node validate.cjs run trusted OUTPUT TRUSTED_ORFS_FOLDER  OR  node validate.cjs analyze OUTPUT');
  const dir=path.resolve(dest);
  const mount=(src,target,ro)=>{if(src.includes(','))throw Error('Avoid commas in mount paths.');return ['--mount','type=bind,source='+src+',target='+target+(ro?',readonly':'')]};
  const mounts=[...mount(path.join(__dirname,'eda.sh'),'/runner.sh',true),...mount(dir,'/out',false)];
@@ -100,10 +103,10 @@ function run(){
  const pinned=image.includes('@sha256:')?image:docker(['image','inspect','--format','{{index .RepoDigests 0}}',image],true).trim();
  if(!/^(?:docker\.io\/)?openroad\/orfs@sha256:[a-f0-9]{64}$/.test(pinned))throw Error('Missing image digest');
  fs.mkdirSync(dir);
- write(path.join(dir,'run.json'),JSON.stringify({design,image:pinned,utc:new Date().toISOString(),revision:process.env.GITHUB_SHA||'local'}));
+ write(path.join(dir,'run.json'),JSON.stringify({design,mode:verb,image:pinned,utc:new Date().toISOString(),revision:process.env.GITHUB_SHA||'local'}));
  console.log('Reference image',pinned);
  const uid=process.getuid?['--user',process.getuid()+':'+process.getgid()]:[];
- try{docker(['run','--rm','--network=none','--cap-drop=ALL','--security-opt=no-new-privileges','--pids-limit=2048',...uid,...mounts,'--entrypoint','/bin/bash',pinned,'/runner.sh',design])}
+ try{docker(['run','--rm','--network=none','--cap-drop=ALL','--security-opt=no-new-privileges','--pids-limit=2048',...uid,...mounts,'--entrypoint','/bin/bash',pinned,'/runner.sh',design,verb])}
  catch(e){console.error('Flow or measurement interrupted:',e.message);process.exitCode=1}
  return assess(dir);
 }

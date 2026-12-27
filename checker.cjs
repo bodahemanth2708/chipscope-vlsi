@@ -108,12 +108,12 @@ function analyze(records,opt={},progress=()=>{}){
  function clean(f,style){
    const s=f.text,tcl=style==='tcl',v=style==='v',lib=style==='lib';
    let re=tcl?/^[ \t]*#[^\n]*|"(?:\\[\s\S]|[^"\\])*"|\\[^\n]/gm:
-     /\/\*[\s\S]*?(?:\*\/|$)|\/\/[^\n]*|"(?:\\[\s\S]|[^"\\])*(?:"|$)|^[ \t]*#[^\n]*/gm;
+     /\/\*[\s\S]*?(?:\*\/|(?![\s\S]))|\/\/[^\n]*|"(?:\\[\s\S]|[^"\\])*(?:"|$)|^[ \t]*#[^\n]*/gm;
    return s.replace(re,(x,idx)=>{
      if(x.startsWith('"')){
        if(!x.endsWith('"')||x.length===1)issue('LEX.STRING','review',f.stage,f,f.line(idx),'String may be unterminated','A double-quoted value extends to the end of this file.','Check escaping, includes and the closing quote.');
        if(tcl||lib)return x
-     }else if(x.startsWith('/*')&&!x.endsWith('*/')){
+     }else if(x.startsWith('/*')&&(x.length<4||!x.endsWith('*/'))){
         issue('LEX.COMMENT','error',f.stage,f,f.line(idx),'Unterminated block comment','A comment begins here and reaches the end of the file.','Close the comment with */.')
      }else if(v&&x.trim().startsWith('#'))return x;
      else if(tcl&&x.startsWith('\\'))return x;
@@ -600,11 +600,12 @@ function report(f){
      // Read explicit measurement headers. Do not interpret delay components as timing summaries.
      if(line===1&&x==='ChipScope EDA record v1'){record=true;return}
      if(record){
-       const kv=x.match(/^(Design|Image|Config SHA256|Flow completed|Final stream present|Yosys control|Control cell\/pin findings|Other control findings|Suppressed control findings|Controlled edits caught|Setup worst slack|Hold worst slack|Setup TNS|Hold TNS|Area|Instances|DRC violations|Wire length): (.+)$/);
+       const kv=x.match(/^(Design|Scope|Image|Config SHA256|Flow completed|Final stream present|Yosys control|Control cell\/pin findings|Other control findings|Suppressed control findings|Controlled edits caught|Setup worst slack|Hold worst slack|Setup TNS|Hold TNS|Area|Instances|DRC violations|Wire length): (.+)$/);
        if(kv){
          const [,k,v]=kv,st=/^(Setup|Hold)/.test(k)?9:k==='DRC violations'?10:k==='Wire length'?8:5;
          observation(line,k,v,st);
          if((k==='Flow completed'||k==='Final stream present')&&v==='no')flagged('FLOW.INCOMPLETE',10,'Incomplete implementation evidence',x,'Inspect the flow log and missing outputs.',k);
+         if(k==='Suppressed control findings'&&+v>0)issue('REF.LIMIT','review',5,f,line,'Control findings were suppressed',x,'Run with sufficient analysis capacity before scoring this case.');
          if(k==='Yosys control'&&v!=='accepted')issue('REF.CONTROL','review',5,f,line,'Yosys reference is inconclusive',x,'Resolve baseline linking issues before measuring the edited designs.');
          if(k==='Controlled edits caught'){
            const m=v.match(/^(\d+) of (\d+) evaluated \((\d+) attempted\)/);

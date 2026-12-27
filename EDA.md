@@ -17,6 +17,10 @@ GCD uses Nangate45. Ibex uses SKY130 HD. Both use the public designs, platform d
 2. Inspect **comparison.json** for the baseline, line numbers, reference diagnostics, missed faults and unrelated control findings. The original **finish.json**, **route.json**, **flow.log** and available text reports are separate evidence. Raw slack and area values retain the flow's report units. Confirm units and corners in the tool outputs. Keep run directories separate. A full directory also contains intentionally broken netlists.
 3. To analyze the saved raw run locally again, use `node validate.cjs analyze gcd-run`. This requires the locally generated files, including the netlists and Liberty model. CI archives only selected evidence and logs for 14 days. The **Physical design validation** workflow can be started manually on GitHub by a repository maintainer. It only runs the two bundled examples.
 
+## Repeat the gate checks quickly
+
+Run only synthesis and link comparisons with `node validate.cjs probe ibex ibex-synth` or `node validate.cjs probe gcd gcd-synth`. The [gate validation workflow](https://github.com/bodahemanth2708/chipscope-vlsi/actions/workflows/gates.yml) automates these checks for public designs. This mode skips physical implementation, final timing and DRC. The original full-flow and gate checks have separate records. Compare the checker version and revision before using any result.
+
 ## Private projects
 
 For a reviewed, self-contained ORFS project, put **config.mk** at its root. Reference input paths under **/project** in that file, select an installed platform and keep all output under WORK_HOME. Use a new output folder outside the input directory. For example, from a terminal in the repository use
@@ -29,7 +33,7 @@ If all you have is a netlist and archived Genus reports, select the mapped Veril
 
 ## Interpreting results
 
-A successful measurement means that the prescribed run produced final output and the required metrics, and the scoped reference checks agreed. **A successful measurement can still contain a failing design.** Inspect setup and hold slack, TNS and detailed routing DRC separately. No inference about foundry DRC, LVS, power, CDC, functional equivalence or manufacturing readiness follows from a generated layout.
+A successful full-flow measurement means that the prescribed run produced final output and the required metrics, and the scoped reference checks agreed. **A successful measurement can still contain a failing design.** Inspect setup and hold slack, TNS and detailed routing DRC separately. No inference about foundry DRC, LVS, power, CDC, functional equivalence or manufacturing readiness follows from a generated layout.
 
 The experiment first checks the original synthesized design in Yosys with its Liberty model. It changes one cell type or one named pin at the first, middle and last matched instances, one edit per copy. ChipScope scans only the netlist and library. A trial is eligible only when the unmodified design linked, Yosys rejected the changed identifier for the intended reason, and the checker read the inputs without suppressed findings. Exact rule, altered identifier and line must match. The CLI uses a larger finding budget than the interactive display and logs unrelated findings separately. A report round trip checks the parser against exported numeric metrics. Six deliberate edits per design test only two classes of defects. Treat these as development tests, never as an industrial accuracy percentage. See [validation methodology](VALIDATION.md) for independent held-out scoring.
 
