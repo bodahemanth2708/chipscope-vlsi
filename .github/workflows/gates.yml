@@ -1,0 +1,40 @@
+name: Synthesis and gate validation
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/gates.yml']
+permissions:
+  contents: read
+jobs:
+  measure:
+    name: ${{ matrix.design }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        design: [gcd, ibex]
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - name: Verify static checker
+        run: |
+          node tests/regression.cjs
+          node tests/edge-cases.cjs
+          node validation-tests.cjs
+      - name: Run synthesis and test mapped cells against Yosys
+        run: node validate.cjs probe ${{ matrix.design }} out
+      - name: Save measurements
+        if: always()
+        uses: actions/upload-artifact@v6
+        with:
+          name: gate-evidence-${{ matrix.design }}
+          path: |
+            out/*.rpt
+            out/*.json
+            out/*.txt
+            out/*.log
+          if-no-files-found: warn
+          retention-days: 14
