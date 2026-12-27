@@ -25,7 +25,7 @@ function assess(dir){
  if(!model)throw Error('No run.json. Supply the runner output folder.');
  const summary={model,tools:[get('yosys.txt'),get('openroad.txt')],config:get('config.txt').split(/\s+/)[0],
     completed,gds,metrics,control:null,trials:[],limitations:'Controlled edits test cell and pin recognition only. Sign-off and production accuracy are unmeasured.'};
- const refs=obj('reference.json')||[];
+ const refs=obj('reference.json')||[],active=obj('active.json');
  const good=refs.find(r=>r.tag==='control')?.exit===0;
  if(refs.length){
    const lib={path:libPath,text:read(file(libPath))};
@@ -36,7 +36,7 @@ function assess(dir){
      const hits=a.issues.filter(x=>['NET.UNRESOLVED','NET.PIN'].includes(x.code));
      if(r.tag==='control'){
        summary.control={valid,yosysAccepted:good,diagnostic:r.diagnostic,unexpected:hits.length,
-         instances:a.summary.instances,libraryCells:a.summary.cells,otherFindings:a.issues.length-hits.length,
+         instances:a.summary.instances,yosysLeafCount:active?.leafCount,libraryCells:a.summary.cells,otherFindings:a.issues.length-hits.length,
          suppressed:a.hidden, byRule:a.issues.reduce((m,x)=>{m[x.code]=(m[x.code]||0)+1;return m},{}),
          examples:a.issues.slice(0,3).map(x=>[x.code,x.line,x.title,x.context?.[2]?.[1]?.slice(0,95)])};
        continue;
@@ -57,7 +57,8 @@ function assess(dir){
    const key={'Setup slack':'Setup worst slack','Hold slack':'Hold worst slack','Route DRC':'DRC violations'}[k]||k;
    lines.push(key+': '+v.value+' ['+v.key+']');
  }
- if(c)lines.push('Yosys control: '+(good?'accepted':'inconclusive'),'Control cell/pin findings: '+c.unexpected,'Other control findings: '+c.otherFindings,'Suppressed control findings: '+c.suppressed,
+ if(c)lines.push('Yosys control: '+(good?'accepted':'inconclusive'),'Control cell/pin findings: '+c.unexpected,
+  'Mapped instances: '+c.instances+' (ChipScope), '+(c.yosysLeafCount??'unavailable')+' (Yosys)','Other control findings: '+c.otherFindings,'Suppressed control findings: '+c.suppressed,
   'Controlled edits caught: '+summary.caught+' of '+summary.confirmed+' evaluated ('+summary.trials.length+' attempted)');
  lines.push(summary.limitations);
  const parsed=analyze([{path:'evidence.rpt',text:lines.join('\n')}]);
@@ -70,7 +71,7 @@ function assess(dir){
  console.log(lines.join('\n'));
  console.log('Control and cases:',JSON.stringify({control:c,trials:summary.trials}));
  if(process.env.GITHUB_STEP_SUMMARY&&['ibex','gcd'].includes(model.design)){
-  fs.appendFileSync(process.env.GITHUB_STEP_SUMMARY,'## '+model.design+' Â· reference run\n\n    '+lines.join('\n    ')+'\n\n'+summary.trials.map(t=>'  - '+t.tag+' line '+t.line+': '+(!t.valid||!t.confirmed?'inconclusive':t.match?'detected':'missed')).join('\n')+'\n');
+  fs.appendFileSync(process.env.GITHUB_STEP_SUMMARY,'## '+model.design+' Ã‚Â· reference run\n\n    '+lines.join('\n    ')+'\n\n'+summary.trials.map(t=>'  - '+t.tag+' line '+t.line+': '+(!t.valid||!t.confirmed?'inconclusive':t.match?'detected':'missed')).join('\n')+'\n');
  }
  return summary;
 }
@@ -79,7 +80,7 @@ function qualify(x){
  if(x.model.mode!=='probe'&&(!x.gds||!x.metrics['Setup slack']||!x.metrics['Hold slack']||!x.metrics['Route DRC']))return false;
  if(x.ingestion.timingErrors!==x.ingestion.expectedTimingErrors||x.ingestion.routeErrors!==x.ingestion.expectedRouteErrors)return false;
  if(x.model.design==='trusted')return true;
- if(x.control?.byRule?.['LEX.COMMENT'])return false;
+ if(x.control?.byRule?.['LEX.COMMENT']||!x.control?.yosysLeafCount||x.control.instances!==x.control.yosysLeafCount)return false;
  return x.control?.valid&&x.control.yosysAccepted&&x.control.unexpected===0&&x.confirmed===6&&x.caught===6&&x.trials.every(t=>t.extra===0);
 }
 function run(){

@@ -57,14 +57,29 @@ lib=min(libs,key=lambda x: (not re.search('typical|tt_025C_1v80|tt_025C_1v8',x.n
 print('Reference library:',lib)
 read=gzip.open if lib.name.endswith('.gz') else open
 with read(lib,'rb') as f: (out/'cells.lib').write_bytes(f.read())
-code=(out/'mapped.v').read_text()
+# Ask Yosys to elaborate the intended hierarchy before choosing any fault location.
+# Ignore library black boxes as designs and retain the raw mapped input separately.
+top='ibex_core' if sys.argv[1]=='ibex' else 'gcd'
+front='read_liberty -lib -ignore_miss_func cells.lib; read_verilog -sv '
+elab=front+'mapped.v; hierarchy -check -top '+top+'; flatten; check -assert; write_verilog -noattr -noexpr active.v; write_json active.json'
+with (out/'elaboration.log').open('w') as log:
+    status=subprocess.run(['yosys','-Q','-p',elab],cwd=out,stdout=log,stderr=subprocess.STDOUT,timeout=180)
+if status.returncode:
+    print((out/'elaboration.log').read_text()[-1000:])
+    sys.exit(status.returncode)
+active=json.loads((out/'active.json').read_text())['modules'][top]
+from collections import Counter
+kinds=Counter(c['type'] for c in active['cells'].values() if not c['type'].startswith('$'))
+(out/'active.json').write_text(json.dumps({'top':top,'leafCount':sum(kinds.values()),'byMaster':kinds},indent=2))
+print('Active leaf instances:',sum(kinds.values()))
+code=(out/'active.v').read_text()
 pat=r'(?m)^[ \t]*([A-Za-z_][\w$]*)\s+(?:\\\S+|[\w$]+)\s*\(\s*\.([\w$]+)\s*\('
-cells=list(re.finditer(pat,code))
+cells=[m for m in re.finditer(pat,code) if m[1] in kinds]
 if not cells: sys.exit()
 cases=[]
 def run(tag,text,rule,line):
     (out/(tag+'.v')).write_text(text)
-    cmd='read_liberty -lib -ignore_miss_func cells.lib; read_verilog -sv '+tag+'.v; hierarchy -check -auto-top; check -assert'
+    cmd=front+tag+'.v; hierarchy -check -top '+top+'; check -assert'
     p=subprocess.run(['yosys','-Q','-p',cmd],cwd=out,stdout=subprocess.PIPE,stderr=subprocess.STDOUT,text=True,timeout=180)
     (out/(tag+'.log')).write_text(p.stdout)
     diag=[x for x in p.stdout.splitlines() if 'ERROR:' in x]
