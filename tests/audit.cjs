@@ -1,0 +1,97 @@
+'use strict';
+// Reconstructed public examples and additional controls. No customer data.
+const assert=require('node:assert/strict');
+const {analyze}=require('../checker.cjs');
+const lib='library(mock){ cell(BUF){pin(A){direction:input;}pin(Y){direction:output;}}}';
+const lef='MACRO BUF\nPIN A\n DIRECTION INPUT ;\nEND A\nPIN Y\n DIRECTION OUTPUT ;\nEND Y\nPIN Z\n DIRECTION OUTPUT ;\nEND Z\nPIN VSS\n USE GROUND ;\nEND VSS\nEND BUF';
+const gates=body=>({'chip_mapped.v':'module chip(input a,output y,z);\n'+body+'\nendmodule','std.lib':lib});
+const rtl='module chip(input [7:0] a,output y); endmodule';
+const view=(d)=>({'chip.sv':rtl,'chip_mapped.v':'module chip(\n'+d+',output y); endmodule'});
+const report=t=>({'summary.rpt':t});
+let passed=0,failed=0;
+function run(name,files,want=[],n=null,check=()=>{}){
+ const r=analyze(Object.entries(files).map(([path,text])=>typeof text==='string'?{path,text}:{path,...text}));
+ const got=r.issues.map(x=>x.code+'@'+x.line).sort();
+ try{
+   assert.deepEqual(got,[...want].sort());
+   if(n!==null)assert.equal(r.summary.instances,n);
+   assert(!r.files.some(f=>f.state==='Partial'));
+   check(r);passed++;
+ }catch(e){failed++;console.error('FAIL',name,'got',got,'instances',r.summary.instances,'expected',want,n,e.message.slice(0,70))}
+}
+run('A01 comma list',gates('BUF u0(.A(a),.Y(y)),\n u1(.A(a),.Z(z));'),['NET.PIN@3'],2,r=>assert(r.issues[0].why.includes('u1')));
+run('A01 clean',gates('BUF u0(.A(a),.Y(y)), u1(.A(a),.Y(z));'),[],2);
+run('A01 distinct sites',gates('BUF u0(.Z(y)),u1(.Z(z));'),['NET.PIN@2','NET.PIN@2'],2,r=>assert.notEqual(r.issues[0].why,r.issues[1].why));
+run('A01 nested',gates('BUF #(.T(1)) u0(.A({a,a}),.Y(y)), u1(.A(fn(a,a)),.Y(z));'),[],2);
+run('A02 width',view('input [3:0] a'),['LINK.INTERFACE@2'],null,r=>assert.equal(r.issues[0].related.line,1));
+run('A02 direction',view('output [7:0] a'),['LINK.INTERFACE@2']);
+run('A02 order',view('input [0:7] a'),['LINK.INTERFACE@2']);
+run('A02 bounds',view('input [8:1] a'),['LINK.INTERFACE@2']);
+run('A02 clean',view('input wire [7 : 0] a'));
+run('A03 hidden by LEF',{...gates('BUF u(.Z(z));'),'std.lef':lef},['NET.PIN@2'],1,r=>assert.equal(r.issues[0].related.file,'std.lib'));
+run('A03 power exception',{...gates('BUF u(.A(a),.Y(y),.VSS(gnd));'),'std.lef':lef},[],1);
+run('A04 partial',report('DRC violations: 5 (waived: 1)'),['RPT.DRC@1'],null,r=>assert(r.issues[0].title.includes('4')));
+run('A04 unknown',report('DRC violations: 5 (waived: pending)'),['RPT.WAIVER@1']);
+run('A04 inconsistent',report('DRC violations: 5 (waived: 6)'),['RPT.WAIVER@1']);
+run('A04 explicit unwaived',report('DRC violations: 5 (unwaived: 2)'),['RPT.DRC@1']);
+run('A04 fully waived',report('DRC violations: 5 (waived: 5)'));
+run('A04 waived subset only',report('DRC waived violations: 5'));
+const script={'run.tcl':'read_verilog rtl/chip.v'};
+run('A05 basename collision',{...script,'old/chip.v':rtl},['PATH.MISSING@1']);
+run('A05 skipped',{...script,'rtl/chip.v':{skip:'too big'}},['PATH.UNREAD@1']);
+run('A05 exact path',{...script,'rtl/chip.v':rtl});
+run('A05 relative path',{'sub/go.tcl':'read_verilog ../rtl/./chip.v','rtl/chip.v':rtl});
+run('A05 ambiguous',{'run.tcl':'read_verilog chip.v','a/chip.v':'// a','b/chip.v':'// b'},['PATH.AMBIGUOUS@1']);
+run('A06 LEF',{'c.lef':'# a long header that shifts the original offsets\nMACRO X\nSIZE 0 BY 1 ;\nEND X'},['LEF.SIZE@3']);
+run('A06 DEF',{'c.def':'# a long header that shifts the original offsets\r\nVERSION 5.8 ;\r\nDESIGN chip ;\r\nUNITS DISTANCE MICRONS 0 ;\r\nEND DESIGN'},['DEF.SCALE@4']);
+run('A07 zero',report('Simulation failed tests: 0'));
+run('A07 nonzero',report('Simulation failed tests: 7'),['RPT.FAIL@1']);
+run('A07 negation',report('Simulation did not fail'));
+run('A07 independent failure',report('Simulation failed tests: 0\nSimulation failed'),['RPT.FAIL@2']);
+const child=v=>({'chip.sv':'module child(input a,output y);endmodule\nmodule chip(input a,output y);\nchild u('+v+');\nendmodule'});
+run('B01 positional',child('a,y,a'),['NET.ARITY@3'],1);
+run('B01 nested',child('fn(a,a),y'),[],1);
+const strict=v=>({'chip.sv':'\x60default_nettype none\nmodule chip(input a,output logic y);\nalways_comb y='+v+';\nendmodule'});
+run('B02 undeclared',strict('typo'),['RTL.UNDECLARED@3']);
+run('B02 clean',strict('a'));
+run('A01 parameter list',gates('BUF #(.DRIVE(f(1,2))) u0(.A(a),.Y(y)),\n u1(.A(a),\n .WRONG(z));'),['NET.PIN@4'],2);
+run('A01 duplicate id',gates('BUF u0(.A(a)), u0(.A(a));'),['NET.DUPINST@2'],2);
+run('A02 simple parameter',{'chip.v':'module chip #(parameter N=8)(input [N-1:0] a, output y); endmodule','chip_mapped.v':rtl});
+run('A03 second corner',{...gates('BUF u(.Z(z));'),'a.lib':lib.replace('pin(Y)','pin(Z)')},['NET.PIN@2','LIB.CORNER@1'],1);
+run('A04 zero waived',report('DRC violations: 3 (waived: 0)'),['RPT.DRC@1']);
+run('A04 zero count',report('DRC violations: 0 (waived: 0)'));
+run('A04 ignored',report('DRC violations: 3 (ignored: 1)'),['RPT.WAIVER@1']);
+run('A05 folder',{'folder/sub/go.tcl':{root:'folder',text:'read_verilog rtl/chip.v'},'folder/rtl/chip.v':rtl});
+run('A05 archive',{'test.zip/sub/go.tcl':'read_verilog rtl/chip.v','test.zip/rtl/chip.v':rtl});
+run('A05 not checked',{...script,'rtl/chip.v':' '},['PATH.UNREAD@1','FILE.EMPTY@1']);
+run('A06 CRLF clean',{'c.lef':'# line one\r\nMACRO X\r\nSIZE 1 BY 2 ;\r\nEND X'});
+run('A07 real status',report('Simulation failed tests: 0, verification failed'),['RPT.FAIL@1']);
+run('B02 default restored',{'chip.sv':'\x60default_nettype none\n\x60default_nettype wire\nmodule c(output y); assign y=typo; endmodule'});
+run('A02 added scan port',view('input [7:0] a, input scan_enable'),['LINK.INTERFACE@1']);
+run('A04 unwaived heading',report('DRC unwaived violations: 5'),['RPT.DRC@1']);
+run('A04 mixed inconsistent',report('DRC violations: 10 (waived: 4, unwaived: 8)'),['RPT.WAIVER@1']);
+run('A05 skipped status',{'unsupported.bin':{skip:'no parser'}},[],null,r=>assert.equal(r.coverage.status,'incomplete'));
+run('A08 only report',report('simulation failed tests: 0'),[],null,r=>assert.equal(r.coverage.status,'processed'));
+const fs=require('node:fs'),os=require('node:os'),path=require('node:path');
+const {spawnSync}=require('node:child_process');
+const tmp=fs.mkdtempSync(path.join(os.tmpdir(),'chipscope-test-'));
+const probe=(options,code,status)=>{
+ const out=spawnSync(process.execPath,[path.join(__dirname,'../scan.cjs'),tmp,...options],{encoding:'utf8'});
+ assert.equal(out.status,code,out.stderr);
+ if(status)assert.equal(JSON.parse(out.stdout).policy.status,status);
+ passed++;
+};
+try{
+ for(const [file,text] of Object.entries(gates('BUF u(.Z(z));')))fs.writeFileSync(path.join(tmp,file),text);
+ probe(['--fail-on-error'],0,'passed');
+ probe(['--fail-on=NET.PIN,NET.UNRESOLVED'],1,'failed');
+ probe(['--fail-on-review'],1,'failed');
+ probe(['--require=clock'],3,'incomplete');
+ probe(['--require=bogus'],2);
+ probe(['--fail-on-erro'],2);
+ fs.writeFileSync(path.join(tmp,'omitted.bin'),'unsupported');
+ probe(['--require-complete'],3,'incomplete');
+ probe([],0,'not requested');
+}finally{for(const file of ['std.lib','chip_mapped.v','omitted.bin'])fs.rmSync(path.join(tmp,file),{force:true});fs.rmdirSync(tmp)}
+console.log('Targeted tests:',passed,'passed,',failed,'failed');
+if(failed)process.exitCode=1;
