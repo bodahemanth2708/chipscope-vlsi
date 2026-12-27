@@ -14,7 +14,7 @@ Use Node.js 20+ and Docker with Linux x86-64 containers. Download and extract th
 GCD uses Nangate45. Ibex uses SKY130 HD. Both use the public designs, platform data and configurations bundled with the pinned image. For upstream details see the [ORFS tutorial](https://openroad-flow-scripts.readthedocs.io/en/latest/tutorials/FlowTutorial.html) and [Docker instructions](https://openroad-flow-scripts.readthedocs.io/en/latest/user/BuildWithDocker.html). The selected image revision matters. To reproduce a different run, set ORFS_IMAGE to its exact openroad/orfs@sha256 digest.
 
 1. Open **Tool validation** on the home screen. Select **Select report files** and load **evidence.rpt**. Look at **Tool evidence** for the measured slack, design size and routing markers. Check **Findings** for negative timing and flow problems.
-2. Inspect **comparison.json** for the baseline, line numbers, reference diagnostics, missed faults and unrelated control findings. The original **finish.json**, **route.json**, **flow.log** and available text reports are separate evidence. Raw slack and area values retain the flow's report units. Confirm units and corners in the tool outputs. Keep run directories separate. A full directory also contains intentionally broken netlists.
+2. The browser can also read native ORFS **6_finish.rpt**, **6_report.json**, **5_2_route.json** or their runner copies **final-timing.rpt**, **finish.json** and **route.json**. Select a single final timing text and matching JSON together to see **Text / JSON agreement** under **Tool evidence**. Differences beyond the displayed precision cause a review finding. Choose the same revision, corner, mode and units. Findings are per source, so the same physical error can appear twice. The command-line runner compares displayed setup worst slack, setup TNS, setup/hold violation counts and maximum slew, capacitance and fanout violation counts with independent JSON fields when the final text report is available. Slack comparisons allow half the least displayed decimal place. Inspect **comparison.json** for the baseline, line numbers, reference diagnostics, missed faults and unrelated control findings. The original **finish.json**, **route.json**, **flow.log** and available text reports are separate evidence. Raw slack and area values retain the flow's report units. Confirm units and corners in the tool outputs. Keep run directories separate. A full directory also contains intentionally broken netlists.
 3. To analyze the saved raw run locally again, use `node validate.cjs analyze gcd-run`. This requires the locally generated files, including the netlists and Liberty model. CI archives only selected evidence and logs for 14 days. The **Physical design validation** workflow can be started manually on GitHub by a repository maintainer. It only runs the two bundled examples.
 
 ## Repeat the gate checks quickly
@@ -39,6 +39,30 @@ The experiment reads the synthesized design and its Liberty model in Yosys, sele
 
 Run `node validation-tests.cjs` to test report import, mismatch detection and incomplete measurements without Docker.
 
+
+## Reproducible gate results
+
+[Active hierarchy run 52046391719](https://github.com/bodahemanth2708/chipscope-vlsi/actions/runs/52046391719) used Yosys 0.68 and the pinned ORFS image. These counts refer to the synthesized, flattened control before physical design.
+
+| Design | Platform | ChipScope cells | Yosys cells | Cell and pin edits found | Control findings |
+|---|---|---:|---:|---:|---:|
+| GCD | Nangate45 | 513 | 513 | 6 of 6 | 0 |
+| Ibex | SKY130 HD | 14,065 | 14,065 | 6 of 6 | 0 |
+
+These results measure two specific rules on two public designs, with intentionally inserted edits. They cannot predict performance on other errors, foundry decks or designs. The final GCD flow reported 929 instances after physical implementation. This later count is measured at a different stage.
+
+The GCD artifact of [run 52045429959](https://github.com/bodahemanth2708/chipscope-vlsi/actions/runs/52045429959) was also checked against the native text importer. Its setup worst slack was -0.177274 in JSON and -0.18 in text. Setup TNS was -7.50994 and -7.51 respectively. Both sources showed 51 setup violations and zero hold violations. Detailed routing reported zero DRC errors. This checks the integrity of transferred measurements. Only the timing engine computed those delays.
+
+## Recheck the physical results
+
+Use **Tool validation** and choose **Inspect Ibex result** or **Inspect GCD result**. ChipScope parses seven selected text lines alongside the corresponding JSON fields and additional placement and route metrics. Line numbers refer to the excerpts. The values are from the pinned [physical run](https://github.com/bodahemanth2708/chipscope-vlsi/actions/runs/52045429959). A second [physical run](https://github.com/bodahemanth2708/chipscope-vlsi/actions/runs/52044711947) reported the same Ibex worst slacks and TNS. Both historical workflows failed their checker comparisons. The successful gate-only test above uses a different scope.
+
+| Design | Final instances | Setup worst slack | Setup TNS | Hold worst slack | Setup / hold violations | Slew / capacitance / fanout violations | Routing DRC |
+|---|---:|---:|---:|---:|---:|---:|---:|
+| GCD | 929 | -0.177274 | -7.50994 | 0.0868348 | 51 / 0 | 0 / 0 / 0 | 0 |
+| Ibex | 41,409 | -0.232227 | -44.1805 | 0.412664 | 523 / 0 | 37 / 4 / 0 | 0 |
+
+Values retain each tool report's units. All seven text comparisons per design agree with the JSON at displayed precision. Each pair describes one timing analysis. Agreement verifies parsing and transfer only. The preflight did not independently predict the violations. The detailed router's DRC count excludes foundry sign-off checks.
 
 ## Development observations
 

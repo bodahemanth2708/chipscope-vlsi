@@ -17,6 +17,8 @@ function assess(dir){
  for(const [label,data,re] of [
   ['Setup slack',finish,/timing__setup__ws$/],['Hold slack',finish,/timing__hold__ws$/],
   ['Setup TNS',finish,/timing__setup__tns$/],['Hold TNS',finish,/timing__hold__tns$/],
+  ['Setup violations',finish,/timing__drv__setup_violation_count$/],['Hold violations',finish,/timing__drv__hold_violation_count$/],
+  ['Max slew violations',finish,/timing__drv__max_slew$/],['Max cap violations',finish,/timing__drv__max_cap$/],['Max fanout violations',finish,/timing__drv__max_fanout$/],
   ['Area',finish,/design__instance__area$/],['Instances',finish,/design__instance__count$/],
   ['Route DRC',route,/route__drc_errors$/],['Wire length',route,/route__wirelength$/]]){
    const found=Object.entries(data).filter(([k,v])=>re.test(k)&&typeof v==='number'&&Number.isFinite(v)&&Math.abs(v)<1e20);
@@ -62,8 +64,24 @@ function assess(dir){
   'Controlled edits caught: '+summary.caught+' of '+summary.confirmed+' evaluated ('+summary.trials.length+' attempted)');
  lines.push(summary.limitations);
  const parsed=analyze([{path:'evidence.rpt',text:lines.join('\n')}]);
+ const native=get('final-timing.rpt');
+ if(native&&model.mode!=='probe'){
+  const text=analyze([{path:'final-timing.rpt',text:native}]);
+  summary.nativeAgreement=[];
+  for(const [label,key] of [['Setup worst slack','Setup slack'],['Setup TNS','Setup TNS'],['Setup violation count','Setup violations'],['Hold violation count','Hold violations'],['Max slew violation count','Max slew violations'],['Max cap violation count','Max cap violations'],['Max fanout violation count','Max fanout violations']]){
+    const rows=text.toolEvidence.filter(x=>x.label===label);
+    const v=metrics[key]?.value,shown=rows.length===1?rows[0].value:null;
+    const res=shown?.match(/^[-+]?\d+(?:\.(\d+))?$/);
+    const tolerance=key.endsWith('violations')?0:0.5*10**(-(res?.[1]?.length||0))+1e-10;
+    const match=Number.isFinite(v)&&!!res&&Math.abs(Number(shown)-v)<=tolerance;
+    summary.nativeAgreement.push({label,shown,metric:v,match});
+  }
+  console.log('Native text versus JSON',summary.nativeAgreement);
+ }
  const expectedNeg=Object.entries(metrics).filter(([k,v])=>/slack|TNS/.test(k)&&v.value<0);
- summary.ingestion={timingErrors:parsed.issues.filter(x=>x.code==='STA.NEGATIVE').length,expectedTimingErrors:expectedNeg.length,
+ summary.ingestion={countErrors:parsed.issues.filter(x=>x.code==='STA.COUNT').length,
+    expectedCountErrors:Object.entries(metrics).filter(([k,v])=>k.endsWith('violations')&&v.value>0).length,
+    timingErrors:parsed.issues.filter(x=>x.code==='STA.NEGATIVE').length,expectedTimingErrors:expectedNeg.length,
    routeErrors:parsed.issues.filter(x=>x.code==='RPT.DRC').length,expectedRouteErrors:Number(metrics['Route DRC']?.value>0)};
  console.log('Report round trip',summary.ingestion);
  write(file('evidence.rpt'),lines.join('\n')+'\n');
@@ -78,6 +96,9 @@ function assess(dir){
 function qualify(x){
  if(!x.completed)return false;
  if(x.model.mode!=='probe'&&(!x.gds||!x.metrics['Setup slack']||!x.metrics['Hold slack']||!x.metrics['Route DRC']))return false;
+ if(x.nativeAgreement?.some(row=>!row.match))return false;
+ if(x.model.mode!=='probe'&&x.model.design!=='trusted'&&x.nativeAgreement?.length!==7)return false;
+ if(x.ingestion.countErrors!==x.ingestion.expectedCountErrors)return false;
  if(x.ingestion.timingErrors!==x.ingestion.expectedTimingErrors||x.ingestion.routeErrors!==x.ingestion.expectedRouteErrors)return false;
  if(x.model.design==='trusted')return true;
  if(x.control?.byRule?.['LEX.COMMENT']||!x.control?.yosysLeafCount||x.control.instances!==x.control.yosysLeafCount)return false;

@@ -30,6 +30,7 @@ function classify(path){
  if(k==='RTL'&&/(?:^|[_/.-])(?:tb|testbench|uvm|sva|assertions?|test)(?:$|[_/.-])/.test(n))k='Testbench';
  if(k==='RTL'&&/(?:^|[_/.-])(?:netlists?|post[_-]?(?:cts|route|syn|synth|pnr)|mapped|gates?|synthesized|syn|synth|gl|pnr)(?:[_.\/-]|$)/.test(n))k='Netlist';
  if(k==='Spec'&&/^(?:txt|csv|md)$/.test(ext)&&/(?:^|[_/.-])(?:timing|report|summary|signoff|drc|lvs|sta|setup|hold|lint|cts|sim|atpg|cdc|rdc|violations|coverage)(?:[_/.-]|$)/.test(n))k='Report';
+ if(k==='Spec'&&/(?:^|\/)(?:6_report|6_finish|finish|5_2_route|5_2_route_drt|route)\.json$/.test(n))k='Report';
  if(k==='Tcl'&&/mmmc|analysis_views/.test(n))k='MMMC';
  return k
 }
@@ -586,6 +587,35 @@ function report(f){
    const measured=(line,label,value,stage)=>{
      if(metrics.length<1000)metrics.push({file:f.path,line,label,value:String(value),stage});touched=true
    };
+   // Keep JSON provenance separate from the text report that it can cross-check.
+   if(/\.json(?:\.gz)?$/i.test(name)){
+     let data;
+     try{data=JSON.parse(f.text)}catch{issue('RPT.JSON','review',9,f,1,'Unreadable flow metrics','The metrics file is not complete JSON.','Export the final tool metrics again.');return}
+     const expected=[
+       ['finish__timing__setup__ws','Setup worst slack','setup',9],
+       ['finish__timing__hold__ws','Hold worst slack','hold',9],
+       ['finish__timing__setup__tns','Setup TNS','setup',9],
+       ['finish__timing__hold__tns','Hold TNS','hold',9],
+       ['finish__timing__drv__setup_violation_count','Setup violation count','setup',9],
+       ['finish__timing__drv__hold_violation_count','Hold violation count','hold',9],
+       ['finish__timing__drv__max_slew','Max slew violation count','drcTiming',9],
+       ['finish__timing__drv__max_cap','Max cap violation count','drcTiming',9],
+       ['finish__timing__drv__max_fanout','Max fanout violation count','drcTiming',9],
+       ['finish__design__instance__area','Area','place',6],
+       ['finish__design__instance__count','Instances','place',6],
+       ['detailedroute__route__drc_errors','DRC violations','drc',10],
+       ['detailedroute__route__wirelength','Wire length','route',8]
+     ];
+     for(const [key,label,marker,stage] of expected){
+       const value=data?.[key];if(typeof value!=='number'||!isFinite(value)||Math.abs(value)>1e20)continue;
+       const line=f.line(Math.max(0,f.text.indexOf('"'+key+'"')));
+       mark(marker,f,line);observation(line,label,value,stage);
+       const bad=/violation/i.test(label)?value>0:stage===9&&value<0;
+       if(bad)issue(stage===10?'RPT.DRC':/count/.test(label)?'STA.COUNT':'STA.NEGATIVE','error',stage,f,line,label+' · '+value,'OpenROAD metric '+key+' in native report units.','Check the same run, stage and analysis corner in the detailed report.');
+     }
+     if(!touched)note(f,'No supported OpenROAD final or route metrics found.');
+     return
+   }
    f.lines((s,line)=>{
      if(!s.trim())return;
      const x=s.trim().slice(0,2400),clean=x.replace(/_/g,' ');
@@ -600,9 +630,9 @@ function report(f){
      // Read explicit measurement headers. Do not interpret delay components as timing summaries.
      if(line===1&&x==='ChipScope EDA record v1'){record=true;return}
      if(record){
-       const kv=x.match(/^(Design|Scope|Image|Config SHA256|Flow completed|Final stream present|Yosys control|Control cell\/pin findings|Other control findings|Suppressed control findings|Controlled edits caught|Setup worst slack|Hold worst slack|Setup TNS|Hold TNS|Area|Instances|DRC violations|Wire length): (.+)$/);
+       const kv=x.match(/^(Design|Scope|Image|Config SHA256|Flow completed|Final stream present|Yosys control|Control cell\/pin findings|Other control findings|Suppressed control findings|Controlled edits caught|Setup worst slack|Hold worst slack|Setup TNS|Hold TNS|Setup violations|Hold violations|Max slew violations|Max cap violations|Max fanout violations|Area|Instances|DRC violations|Wire length): (.+)$/);
        if(kv){
-         const [,k,v]=kv,st=/^(Setup|Hold)/.test(k)?9:k==='DRC violations'?10:k==='Wire length'?8:5;
+         const [,k,v]=kv,st=/^(Setup|Hold|Max )/.test(k)?9:k==='DRC violations'?10:k==='Wire length'?8:5;
          observation(line,k,v,st);
          if((k==='Flow completed'||k==='Final stream present')&&v==='no')flagged('FLOW.INCOMPLETE',10,'Incomplete implementation evidence',x,'Inspect the flow log and missing outputs.',k);
          if(k==='Suppressed control findings'&&+v>0)issue('REF.LIMIT','review',5,f,line,'Control findings were suppressed',x,'Run with sufficient analysis capacity before scoring this case.');
@@ -612,8 +642,39 @@ function report(f){
            if(m&&(+m[1]!==+m[2]||+m[2]!==+m[3]||!+m[3]))issue('REF.COVERAGE','review',5,f,line,'Controlled edits missed or inconclusive',x,'Check individual cases in comparison.json.');
          }
          if(k==='Control cell/pin findings'&&+v>0)issue('REF.EXTRA','review',5,f,line,'Unexpected control findings',x,'Inspect design linkage and the library model.');
+         if(st===9&&k.endsWith('violations')){
+           const key=k.startsWith('Max ')?'drcTiming':k.split(' ')[0].toLowerCase();
+           mark(key,f,line);
+           if(parseFloat(v)>0)flagged('STA.COUNT',9,k+' · '+parseFloat(v),x,'Inspect the detailed timing report at the same corner.',k);
+           return
+         }
          if(st!==9&&st!==10)return;
        }else if(/^(Yosys |[a-f0-9]{6,}[ -]|v\d+\.)/.test(x)){observation(line,'Tool build',x,5);return}
+     }
+     const native=x.match(/^(tns|wns|worst slack)\s+(max|min)\s+([+-]?(?:\d+\.?\d*|\.\d+)(?:e[+-]?\d+)?)$/i);
+     if(native){
+       const kind=native[2].toLowerCase()==='max'?'setup':'hold',v=Number(native[3]);
+       const label=(kind==='setup'?'Setup ':'Hold ')+(native[1].includes(' ')?'worst slack':native[1].toUpperCase());
+       if(!isFinite(v))return;
+       mark(kind,f,line);observation(line,label,native[3],9);
+       if(v<0)flagged('STA.NEGATIVE',9,label+' below zero',x,'Review failed paths in the same corner and path group.',kind+'|'+(/tns/i.test(label)?'tns':'worst'));
+       return
+     }
+     const countRow=x.match(/^(setup|hold|max slew|max fanout|max cap)\s+violation count\s+(\d+)$/i);
+     if(countRow){
+       const key=countRow[1].toLowerCase(),v=+countRow[2];
+       const label=key[0].toUpperCase()+key.slice(1)+' violation count';
+       mark(key.startsWith('max')?'drcTiming':key,f,line);observation(line,label,v,9);
+       if(v>0)flagged('STA.COUNT',9,label+' · '+v,x,'Review timing and electrical constraints at the reported corner.',key);
+       return
+     }
+     const sl=x.match(/^([+-]?(?:\d+\.?\d*|\.\d+)(?:e[+-]?\d+)?)\s+slack\s+\((MET|VIOLATED)\)$/i);
+     if(sl){
+       const kind=timing==='setup'||timing==='hold'?timing:'timing';
+       if(kind!=='timing')mark(kind,f,line);
+       if(seenTime++<30)measured(line,kind+' path slack',sl[1]+' (report units)',9);
+       if(+sl[1]<0||sl[2].toUpperCase()==='VIOLATED')flagged('STA.VIOLATED',9,kind+' path reported violated',x,'Check the original path group. Repeated paths can appear in different report sections.',kind+'|native-path');
+       return
      }
      const path=x.match(/^Path\s+\d+\s*:\s*(MET|VIOLATED)\s*\(\s*([+-]?(?:\d+\.?\d*|\.\d+))\s*(fs|ps|ns|us)\s*\)\s*(Setup|Hold)\b/i);
      if(path){
@@ -802,6 +863,28 @@ function report(f){
  for(const [items,dict,code,what]of [[siteRefs,sites,'LEF.SITE','site'],[layerRefs,layers,'LEF.LAYER','layer']])
     if(dict.size)for(const r of items)if(!dict.has(r.n))issue(code,'review',r.stage,r.f,r.line,'Unknown '+what+' '+r.n,'No such '+what+' appears in the supplied technology views.','Verify matching technology LEF and naming conventions.',null,r.n);
  const limits=new Set(),libNames=[...libs.keys()],macroNames=[...macros.keys()];
+ // Reconcile only a single matching pair. Multiple corners or runs need separate scans.
+ const rawReports=files.filter(x=>x.state==='Read'&&x.kind==='Report');
+ const orfsText=rawReports.filter(x=>/(?:^|\/)(?:6_finish|6_finish_report|final-timing)\.rpt(?:\.gz)?$/i.test(x.path));
+ const orfsJson=rawReports.filter(x=>/(?:^|\/)(?:6_report|6_finish|finish)\.json(?:\.gz)?$/i.test(x.path));
+ if(orfsText.length===1&&orfsJson.length===1){
+    const f=orfsText[0],g=orfsJson[0];
+    let agree=0,total=0;
+    for(const label of ['Setup worst slack','Setup TNS','Setup violation count','Hold violation count','Max slew violation count','Max cap violation count','Max fanout violation count']){
+      const a=toolEvidence.filter(x=>x.file===f.path&&x.label===label);
+      const b=toolEvidence.filter(x=>x.file===g.path&&x.label===label);
+      if(a.length!==1||b.length!==1)continue;
+      const v=a[0].value.match(/^[-+]?\d+(?:\.(\d+))?$/);if(!v)continue;
+      const tol=label.endsWith('count')?0:0.5*10**(-(v[1]?.length||0))+1e-10;
+      total++;
+      if(Math.abs(+a[0].value- +b[0].value)<=tol)agree++;
+      else issue('RPT.DISAGREE','review',9,f,a[0].line,label+' differs across reports',
+         a[0].value+' shown in the text and '+b[0].value+' in the metrics JSON. The difference exceeds the displayed precision.',
+         'Verify that these files share a run, corner, mode and units before comparing values.',{f:g,line:b[0].line});
+    }
+    if(total)toolEvidence.unshift({file:f.path,line:1,label:'Text / JSON agreement',value:agree+' of '+total+' compared · '+(7-total)+' unavailable',stage:9});
+    if(total!==7)note(f,'Not all seven comparison fields are uniquely readable.');
+ }else if(orfsText.length&&orfsJson.length)note(orfsText[0],'Multiple possible timing pairs. Compare one run and corner at a time.');
  const missingViews=new Map(),mappedCounts=new Map();
  for(const c of clocks){
    const time=/^(\d+(?:\.\d+)?)?(fs|ps|ns|us)$/i.exec(c.time||opt.timeUnit||'');
