@@ -1,0 +1,124 @@
+const specOnly=k=>{const a=specs.filter(x=>x.key===k);return new Set(a.map(x=>x.value)).size===1?a[0]:null};
+ for(const k of new Set(specs.map(x=>x.key))){
+    const a=specs.filter(x=>x.key===k),other=a.find(x=>x.value!==a[0].value);
+    if(other&&k!=='Technology')issue('SPEC.CONFLICT','review',0,other.f,other.line,'Multiple values for '+k,a[0].value+' and '+other.value+' were found.','Separate clock domains, operating modes or revisions before comparing.',a[0]);
+    if(!other)facts.push([k,a[0].value])
+ }
+ const profiles=new Map(),byName=new Map();
+ for(const r of [...modules,...vhdl]){
+   getMap(r.name,byName,r);
+   const id=(r.type||'vhdl')+' '+r.name;
+   if(profiles.has(id))issue('RTL.DUPMOD','review',r.f.stage,r.f,r.line,'Multiple definitions of '+r.name,'Two modules share a name within the same inferred view.','Check the compile list and distinguish RTL, mapped and simulation variants.',profiles.get(id));
+   else profiles.set(id,r)
+ }
+ const usedCells=new Set(inst.filter(i=>i.parent.type!=='tb').map(i=>i.cell)),roots=[...byName.keys()].filter(n=>!usedCells.has(n)&&byName.get(n).some(x=>x.type!=='tb'));
+ const desired=specOnly('Top'),topName=desired?.value||(roots.length===1?roots[0]:null);
+ const tops=(byName.get(topName)||[]).filter(t=>t.type!=='tb'),top=tops.find(x=>x.type==='rtl')||tops[0];
+ if(desired&&byName.size&&!top)issue('SPEC.TOP','review',0,desired.f,desired.line,'Requested top not found: '+desired.value,'No matching design unit in the supplied HDL.'+similar(desired.value,[...byName.keys()]),'Check the top name, file list and compile defines.');
+ if(!desired&&roots.length>1){let t=byName.get(roots[0])[0];issue('RTL.ROOT','review',1,t.f,t.line,'More than one possible top',roots.slice(0,10).join(', '),'Enter the intended top in Project settings or supply a specification.')}
+ if(topName)for(const x of designs)if(x.n!==topName)issue('LINK.DESIGN','review',x.f.stage,x.f,x.line,'Design identity differs: '+x.n,'Expected '+topName+' from '+(desired?'the requirements':'the inferred HDL root')+'.','Check block versus full-chip context and export revisions.',desired||top);
+ if(top)for(const alt of tops.filter(t=>t!==top&&t.type!==top.type)){
+    const missing=[...top.ports.keys()].filter(n=>!alt.ports.has(n));
+    if(missing.length)issue('LINK.INTERFACE','review',5,alt.f,alt.line,'Top interface changed across views','Absent here: '+missing.slice(0,12).join(', ')+'.','Review bus expansion, renaming, scan ports and synthesis boundary changes.',top)
+ }
+ if(top)for(const r of portRefs){
+    const name=r.p.replace(/\[\d+\]$/,''),p=top.ports.get(name);
+    if(!p)issue('SDC.PORT','review',4,r.f,r.line,'Unresolved port '+r.p,'No matching port on '+topName+'.'+similar(name,[...top.ports.keys()]),'Check the SDC against the selected top and any port renaming.',top,r.p);
+    else if((p.dir==='input'&&r.cmd==='set_output_delay')||(p.dir==='output'&&r.cmd==='set_input_delay'))
+      issue('SDC.DIRECTION','review',4,r.f,r.line,r.cmd+' targets an '+p.dir+' port',r.p+' has the opposite direction in '+topName+'.','Align the delay constraint with the actual interface.',p);
+    else if(r.p!==name){
+      const index=+r.p.match(/\[(\d+)\]$/)[1];
+      if(p.range?(index<p.range[0]||index>p.range[1]):p.width===1)
+        issue('SDC.BIT','review',4,r.f,r.line,'Bit selection outside visible port '+r.p,p.range?'Declared indices span '+p.range[0]+' to '+p.range[1]+'.':'The visible port is scalar.','Check the elaborated bus range.',p)
+    }
+ }
+ const port=specOnly('Clock port');
+ if(port&&top&&!top.ports.has(port.value))issue('SPEC.CLOCKPORT','review',0,port.f,port.line,'Clock input missing from top',port.value+' is absent from '+topName+'.','Check the clock port name and top selection.',top);
+ const period=specOnly('Period (ns)'),primary=clocks.filter(x=>!x.generated&&(!port||x.port===port.value));
+ const tUnits=new Set([...units.values()].map(x=>x.v));
+ if(tUnits.size>1){
+   const a=[...units.values()],x=a.find(t=>t.v!==a[0].v);
+   issue('LIB.TIMEUNIT','review',3,x.f,x.line,'Library time units differ',a[0].v+' and '+x.v+' are both present. Tools may normalize these values.','Verify scenario order and explicitly set the command time unit.',a[0])
+ }
+ if(period&&primary.length){
+   if(new Set(primary.map(c=>c.port||c.name)).size>1)note(period.f,'Select a clock port to compare multiple clocks.');
+   else for(const c of primary)if(c.period>0){
+     const u=c.time||opt.timeUnit||(tUnits.size===1?[...tUnits][0]:'');
+     const parts=u.match(/^(\d*\.?\d*)\s*(fs|ps|ns|us|ms|s)$/i);
+     if(!parts){note(c.f,'Clock comparison skipped. Choose the SDC time unit or supply a Liberty time_unit.');continue}
+     const value=c.period*(+parts[1]||1)*({fs:1e-6,ps:.001,ns:1,us:1e3,ms:1e6,s:1e9})[parts[2].toLowerCase()];
+     if(Math.abs(value- +period.value)>Math.max(.000001,+period.value*.0001))
+       issue('SDC.TARGET','review',4,c.f,c.line,'Clock period differs from target',String(+value.toPrecision(9))+' ns in constraints versus '+period.value+' ns requested. Time basis: '+u+'.','Confirm derating, selected mode and units. Review the create_clock period.',period)
+   }
+ }else if(port&&clocks.length&&clocks.some(c=>c.port)&&!primary.length)issue('SDC.CLOCKPORT','review',4,port.f,port.line,'No primary clock on '+port.value,'Clock constraints point to other visible ports.','Confirm virtual clocks, pin clocks and the selected mode.',clocks[0]);
+ if(!clocks.length&&modules.some(m=>m.sequential)&&evidence.has('sdc')){
+    const t=modules.find(m=>m.sequential);issue('SDC.NOCLOCK','review',4,t.f,t.line,'Sequential logic without a visible clock definition','Clocked RTL is present but no create_clock was resolved.','Add all applicable SDC or MMMC scripts and check generated clocks.')
+ }
+ const cn=new Set(clocks.map(c=>c.name));
+ for(const a of clkRefs)if(!cn.has(a.n))issue('SDC.CLOCKREF','review',4,a.f,a.line,'Unknown clock '+a.n,'The referenced name was not found in static clock definitions.','Check generated clocks and externally sourced constraints.',null,a.n);
+ const vv=new Set(views.filter(v=>!v.ref).map(v=>v.type+'|'+v.n));
+ for(const v of views)if(v.ref&&!vv.has(v.type+'|'+v.n))issue('MMMC.REF','review',4,v.f,v.line,'Missing '+v.type+' '+v.n,'The referenced scenario object was not resolved.','Check order, spelling and external MMMC includes.',null,v.type+v.n);
+ for(const p of powerRefs)if(!powerDomains.has(p.n))issue('UPF.DOMAIN','review',4,p.f,p.line,'Power domain not found: '+p.n,'Static power intent references an undeclared domain.','Review hierarchy and load the relevant parent power intent.');
+ for(const [key,rows] of cats){
+    const t=specOnly(key);if(!t)continue;
+    for(const r of rows){
+      if((key==='Coverage (%)'?r.value<+t.value:r.value> +t.value))
+        issue('SPEC.METRIC','review',r.stage,r.f,r.line,key+' outside target','Measured '+(+r.value.toPrecision(8))+' against '+t.value+'.','Confirm the metric type, units, corner, mode and report revision.',t,key)
+    }
+ }
+ const origin=techs.find(x=>x.f.kind==='Spec')||techs[0];
+ if(origin)for(const t of techs)if(t.n!==origin.n)issue('PDK.NODE','review',3,t.f,t.line,'Different technology labels',origin.n+' nm and '+t.n+' nm are both indicated by names or fields. This is a hint, not a process identification.','Verify the foundry, exact process option, metal stack and library release.',origin,t.n);
+ if(origin)facts.push(['Node hints',[...new Set(techs.map(t=>t.n+' nm'))].join(', ')]);
+ if(tUnits.size)facts.push(['Liberty time',[...tUnits].join(', ')]);
+ for(const d of defs){
+   if(d.units>0)for(const u of dbus)if(u.v%d.units!==0)issue('DEF.UNITS','review',6,d.f,d.line,'Incompatible LEF and DEF scales','LEF '+u.v+' is not an integer multiple of DEF '+d.units+' database units per micron.','Confirm these files belong together and export compatible scales. Different scales can be valid.',u,u.v+'');
+   if(macros.size)for(const c of d.components.values())if(!macros.has(c.n))issue('DEF.MACRO','review',6,d.f,c.line,'No LEF abstract for '+c.n,'Component '+c.id+' uses this master.','Add the correct macro LEF for this design.',null,c.n);
+   if(top&&d.pins.size)for(const [n,t] of d.pins){
+     if(!top.ports.has(n.replace(/\[\d+\]$/,''))&&!/^(?:vdd|vss|vcc|gnd|vpb|vnb|vccd|vssd)\w*/i.test(n))issue('DEF.PORT','review',6,d.f,t.line,'DEF pin absent from HDL: '+n,'This pin is absent from the selected top.','Check scan or power pins, port renaming and bus syntax.',top)
+   }
+ }
+ for(const [items,dict,code,what]of [[siteRefs,sites,'LEF.SITE','site'],[layerRefs,layers,'LEF.LAYER','layer']])
+    if(dict.size)for(const r of items)if(!dict.has(r.n))issue(code,'review',r.stage,r.f,r.line,'Unknown '+what+' '+r.n,'No such '+what+' appears in the supplied technology views.','Verify matching technology LEF and naming conventions.',null,r.n);
+ const limits=new Set(),libNames=[...libs.keys()],macroNames=[...macros.keys()];
+ for(const i of inst){
+   if(i.parent.type==='tb')continue;
+   const targets=(byName.get(i.cell)||[]).filter(o=>o.type!=='tb'),lib=libs.get(i.cell)?.[0],macro=macros.get(i.cell)?.[0];
+   const mapped=i.parent.type==='gate'||!!macro||!!lib;
+   if(mapped)mark('gate',i.f,i.line,i.cell);
+   if(!targets.length&&!lib&&!macro&&!subckts.has(i.cell.toLowerCase())){
+      if(limits.size<50&&!limits.has(i.cell)){limits.add(i.cell);
+       issue('NET.UNRESOLVED','review',mapped?5:1,i.f,i.line,'Unresolved design unit '+i.cell,i.id+' instantiates this type '+i.count+' time(s) in '+i.parent.name+'.'+similar(i.cell,[...byName.keys(),...libNames,...macroNames]),'Include the correct HDL, hard macro or library view. Check black boxes and mapping.',null,i.cell)}
+      else if(!limits.has(i.cell))hidden++;
+      continue
+   }
+   if(!targets.length&&macro&&!lib&&libs.size)issue('NET.LIB','review',5,i.f,i.line,'No timing view for '+i.cell,'A physical abstract exists without a matching Liberty cell.','Include the correct PVT timing library or review the black-box model.',macro,i.cell);
+   if(!targets.length&&lib&&!macro&&macros.size)issue('NET.LEF','review',5,i.f,i.line,'No physical view for '+i.cell,'A timing cell exists without a matching LEF macro.','Provide the matching LEF abstract for implementation.',lib,i.cell);
+   for(const [pin,p]of i.pins){
+     const known=targets.find(m=>m.type===i.parent.type)||targets[0];
+     const look=known?.ports||lib?.pins||macro?.pins;
+     if(look?.size&&!look.has(pin)&&!macro?.pins.has(pin)&&!lib?.pins.has(pin)&&!targets.some(m=>m.ports.has(pin))){
+       issue('NET.PIN','review',mapped?5:1,i.f,p.line,'Pin '+pin+' missing on '+i.cell,'Instance '+p.id+' refers to a pin absent from the visible interfaces.'+similar(pin,[...look.keys()]),'Review port spelling, bus notation and the cell revision.',known||lib||macro,i.cell+'|'+pin)
+     }
+   }
+ }
+ for(const [n,group]of libs){
+    const lib=group[0],macro=macros.get(n)?.[0];
+    if(!macro||!macro.pins.size)continue;
+    for(const [name,p]of lib.pins){
+      if(p.pg)continue;
+      const q=macro.pins.get(name);
+      if(q&&p.dir&&q.dir&&p.dir!==q.dir&&['input','output','inout'].includes(p.dir)&&['input','output','inout'].includes(q.dir))
+        issue('LIB.DIRECTION','review',3,p.f,p.line,n+'.'+name+' direction mismatch','Liberty declares '+p.dir+' and LEF declares '+q.dir+'.','Compare the logical function and physical view from the same release.',q);
+      if(!q&&!name.includes('[')&&![...macro.pins.keys()].some(x=>x.startsWith(name+'[')))issue('LIB.PIN','review',3,p.f,p.line,n+'.'+name+' absent from LEF','This non-power timing pin has no matching physical pin.','Review bus conventions and special logical pins before replacing the abstract.',macro)
+    }
+ }
+ const paths=new Set(files.map(f=>f.path.replace(/\\/g,'/'))),baseNames=new Map();
+ for(const p of paths){const n=p.split('/').pop();baseNames.set(n,(baseNames.get(n)||0)+1)}
+ for(const r of refs){
+   const p=r.path.replace(/\\/g,'/').replace(/^\.\//,'');
+   const base=p.split('/').pop();
+   if(!baseNames.has(base))issue('PATH.MISSING','review',r.f.stage,r.f,r.line,'Referenced file not supplied: '+base,r.path+' is not in the input inventory.','Verify the execution directory, include search paths and selected files.',null,p);
+   else if(baseNames.get(base)>1&&!paths.has(p)&&!paths.has(r.f.path.split('/').slice(0,-1).concat(p).join('/')))
+      issue('PATH.AMBIGUOUS','review',r.f.stage,r.f,r.line,'Multiple candidate files: '+base,'More than one selected file shares this basename.','Confirm search order and active library version.',null,p)
+ }
+ facts.push(['Design units',modules.length+vhdl.length],['Timing cells',libs.size],['Physical macros',macros.size],['Technology layers',layers.size],['Sites',sites.size],['Clock definitions',clocks.length],['Analysis views',views.filter(v=>!v.ref&&v.type==='analysis_view').length]);

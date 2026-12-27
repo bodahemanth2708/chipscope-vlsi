@@ -1,0 +1,55 @@
+<!doctype html><html lang="en"><head>
+<meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src data:; style-src 'unsafe-inline'; script-src 'unsafe-inline'; worker-src blob:; connect-src 'none'; frame-src 'none'; base-uri 'none'; form-action 'none'">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="description" content="Check VLSI project files from specifications to sign-off. Inspect cross-file mismatches, source lines and report findings locally in your browser.">
+<meta name="referrer" content="no-referrer">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns=%27http://www.w3.org/2000/svg%27 viewBox=%270 0 32 32%27%3E%3Crect width=%2732%27 height=%2732%27 rx=%277%27 fill=%27%230c2435%27/%3E%3Cpath stroke=%27%2350dec1%27 fill=%27none%27 stroke-width=%272%27 d=%27M7 7h18v18H7zM13 13h6v6h-6zM12 3v4m8-4v4M12 25v4m8-4v4M3 12h4m-4 8h4m18-8h4m-4 8h4%27/%3E%3C/svg%3E">
+<title>ChipScope — VLSI preflight</title>
+<style>/* STYLE */</style></head><body>
+<svg aria-hidden="true" width="0" height="0" style="position:absolute"><defs>
+<symbol id="chip" viewBox="0 0 24 24"><rect x="5" y="5" width="14" height="14" rx="3"/><path d="M9 2v3m6-3v3M9 19v3m6-3v3M2 9h3m-3 6h3m14-6h3m-3 6h3M9 9h6v6H9Z"/></symbol>
+<symbol id="dir" viewBox="0 0 24 24"><path d="M3 18V6q0-2 2-2h5l2 3h7q2 0 2 2v9q0 2-2 2H5q-2 0-2-2z"/></symbol>
+<symbol id="file" viewBox="0 0 24 24"><path d="M14 3H5v18h14V8zM14 3v6h5M9 13h6M9 17h4"/></symbol>
+<symbol id="lock" viewBox="0 0 24 24"><rect x="5" y="10" width="14" height="11" rx="2"/><path d="M8 10V7a4 4 0 1 1 8 0v3M12 15v2"/></symbol>
+<symbol id="scan" viewBox="0 0 24 24"><path d="M9 4H4v5m11-5h5v5M4 15v5h5m11-5v5h-5M2 12h20"/></symbol>
+<symbol id="download" viewBox="0 0 24 24"><path d="M12 3v13m-5-5 5 5 5-5M4 15v5h16v-5"/></symbol>
+<symbol id="gear" viewBox="0 0 24 24"><path d="M3 7h6m4 0h8M3 17h11m4 0h3"/><circle cx="11" cy="7" r="2.5"/><circle cx="16" cy="17" r="2.5"/></symbol>
+<symbol id="arr" viewBox="0 0 24 24"><path d="M4 12h16m-6-6 6 6-6 6"/></symbol>
+<symbol id="upload" viewBox="0 0 24 24"><path d="M12 16V3m-5 5 5-5 5 5M4 15v5h16v-5"/></symbol>
+</defs></svg>
+<aside><div class="brand"><span data-icon="chip"></span>ChipScope</div><div class="subbrand">VLSI &nbsp; / &nbsp; PREFLIGHT</div>
+<nav id="nav"></nav><div class="bottom"><button data-do="settings"><i data-icon="gear"></i>Project settings</button><button data-do="help"><span class="q">?</span>Checks &amp; limits</button></div></aside>
+<main><header><div><span class="local"><i data-icon="lock"></i> Local only</span><span id="crumb">No project loaded</span></div><div class="actions"><button id="clear" class="plain" data-do="clear" hidden>Clear</button><button data-do="settings" class="mobile">Settings</button><button class="mobile" data-do="help">Help</button><button id="export" data-do="export" hidden><i data-icon="download"></i>Export</button></div></header>
+<div class="wrap">
+<section id="home">
+<div class="intro"><div class="copy"><div class="eyebrow">BROWSER-BASED CHECKS</div>
+<h1>VLSI project preflight</h1>
+<p>Trace mismatches from your specification to sign-off reports. Inspect the exact lines behind each finding.</p></div>
+<svg class="die" viewBox="0 0 320 172" fill="none" aria-hidden="true">
+<defs><pattern id="grid" width="16" height="16" patternUnits="userSpaceOnUse"><circle cx="2" cy="2" r=".9" fill="#90b8c0"/></pattern>
+<g id="plane"><path d="M1 68 138 7 275 68 138 129Z" fill="currentColor" stroke="#36757e" stroke-width="1.1"/>
+<path d="m1 68 137 61 137-61v6l-137 61L1 74Z" fill="#39717e"/>
+<path d="m138 129 137-61v6l-137 61" fill="#195062"/></g></defs>
+<rect width="320" height="172" fill="url(#grid)" opacity=".62"/>
+<g transform="translate(23,0)"><use href="#plane" y="32" color="#bce3e1"/><use href="#plane" y="16" color="#74c9c1"/><use href="#plane" color="#e1f5f2"/>
+<g stroke="#25867e" stroke-width="1.4"><path d="m16 69 47-20 34 15 37-17-29-13 33-15 87 39-63 28-28-12-28 12-24-10-26 11m20 10 26-11 32 14 53-23 25 11m-73 33 34-15-13-6 44-19 18 8 37-17M46 69l14-6 13 6-14 6z"/><path d="m159 50 22-10 19 8-22 10zM83 45l11-5 10 5-11 5Z" fill="#2eaa99"/></g>
+<path d="m90 67 49-22 48 22-48 22z" fill="#0c485b" stroke="#072f45" stroke-width="2"/><path d="m105 67 34-15 34 15-34 15Z" stroke="#56d5bb" stroke-width="1.4"/><path d="m126 67 13-6 13 6-13 6z" fill="#56d5bb"/>
+<g fill="#11565f"><circle cx="63" cy="49" r="3"/><circle cx="139" cy="19" r="3"/><circle cx="225" cy="58" r="3"/><circle cx="160" cy="100" r="3"/></g></g></svg></div>
+<div id="drop"><div class="bigIcon" data-icon="upload"></div><h2>Drop design files or a ZIP here</h2><p>Choose a project folder to preserve relative paths and check linked files.</p>
+<div class="center"><button class="primary" data-do="folder"><i data-icon="dir"></i>Choose folder</button><button data-do="files"><i data-icon="file"></i>Select files</button></div>
+<div class="hint">HDL · SDC · Liberty · LEF / DEF · SPEF · Tcl · UPF · Reports · Specs</div></div>
+<div class="demo"><div><b>Explore a sample project</b><p>A small FIFO design with mismatched constraints and sign-off issues.</p></div><button data-do="demo" class="plain accent">Run example</button></div>
+<div class="footline"><span>Your design files are checked in this browser. No project scripts are executed.</span><button class="plain accent" data-do="settings">Enter targets or paste specifications</button></div>
+</section>
+<section id="busy" hidden><div class="bigIcon" data-icon="scan"></div><h2>Inspecting design inputs</h2><p id="busyText"></p><progress id="bar" max="100" value="0"></progress><br><button data-do="cancel">Cancel scan</button></section>
+<section id="result" hidden><div class="headrow"><div><div class="eyebrow" id="designLabel"></div><h1 id="project"></h1></div><div class="actions"><button data-do="folder"><i data-icon="dir"></i>Add folder</button><button class="primary" data-do="files">+ Add files</button></div></div>
+<div id="stats"></div><div id="notice"></div>
+<div id="tabs" class="tabs"></div>
+<div class="toolbar"><input id="search" type="search" placeholder="Find a rule, file or signal…" aria-label="Filter results"><select id="stage" aria-label="Filter by stage"></select><select id="severity" aria-label="Severity"><option value="">All findings</option><option value="error">Errors</option><option value="review">Review</option><option value="pending">Unreviewed</option><option value="confirmed">Confirmed</option><option value="false">False alarms</option></select></div>
+<div id="content"></div><div class="footline"><span>Static evidence only. Tool runs and engineering approval are still required.</span><button class="plain accent" data-do="help">Method &amp; limits</button></div>
+</section>
+</div></main>
+<input type="file" id="pick" multiple hidden><input type="file" id="folder" multiple webkitdirectory hidden>
+<dialog id="modal"><div class="modalHead"><h2 id="title"></h2><button data-do="close" aria-label="Close">×</button></div><div id="dialogBody"></div></dialog>
+<script>/* APP */</script></body></html>
