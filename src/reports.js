@@ -38,6 +38,9 @@ function report(f){
        ['finish__timing__hold__tns','Hold TNS','hold',9],
        ['finish__timing__drv__setup_violation_count','Setup violation count','setup',9],
        ['finish__timing__drv__hold_violation_count','Hold violation count','hold',9],
+       ['finish__timing__drv__max_slew','Max slew violation count','drcTiming',9],
+       ['finish__timing__drv__max_cap','Max cap violation count','drcTiming',9],
+       ['finish__timing__drv__max_fanout','Max fanout violation count','drcTiming',9],
        ['finish__design__instance__area','Area','place',6],
        ['finish__design__instance__count','Instances','place',6],
        ['detailedroute__route__drc_errors','DRC violations','drc',10],
@@ -67,9 +70,9 @@ function report(f){
      // Read explicit measurement headers. Do not interpret delay components as timing summaries.
      if(line===1&&x==='ChipScope EDA record v1'){record=true;return}
      if(record){
-       const kv=x.match(/^(Design|Scope|Image|Config SHA256|Flow completed|Final stream present|Yosys control|Control cell\/pin findings|Other control findings|Suppressed control findings|Controlled edits caught|Setup worst slack|Hold worst slack|Setup TNS|Hold TNS|Setup violations|Hold violations|Area|Instances|DRC violations|Wire length): (.+)$/);
+       const kv=x.match(/^(Design|Scope|Image|Config SHA256|Flow completed|Final stream present|Yosys control|Control cell\/pin findings|Other control findings|Suppressed control findings|Controlled edits caught|Setup worst slack|Hold worst slack|Setup TNS|Hold TNS|Setup violations|Hold violations|Max slew violations|Max cap violations|Max fanout violations|Area|Instances|DRC violations|Wire length): (.+)$/);
        if(kv){
-         const [,k,v]=kv,st=/^(Setup|Hold)/.test(k)?9:k==='DRC violations'?10:k==='Wire length'?8:5;
+         const [,k,v]=kv,st=/^(Setup|Hold|Max )/.test(k)?9:k==='DRC violations'?10:k==='Wire length'?8:5;
          observation(line,k,v,st);
          if((k==='Flow completed'||k==='Final stream present')&&v==='no')flagged('FLOW.INCOMPLETE',10,'Incomplete implementation evidence',x,'Inspect the flow log and missing outputs.',k);
          if(k==='Suppressed control findings'&&+v>0)issue('REF.LIMIT','review',5,f,line,'Control findings were suppressed',x,'Run with sufficient analysis capacity before scoring this case.');
@@ -79,6 +82,12 @@ function report(f){
            if(m&&(+m[1]!==+m[2]||+m[2]!==+m[3]||!+m[3]))issue('REF.COVERAGE','review',5,f,line,'Controlled edits missed or inconclusive',x,'Check individual cases in comparison.json.');
          }
          if(k==='Control cell/pin findings'&&+v>0)issue('REF.EXTRA','review',5,f,line,'Unexpected control findings',x,'Inspect design linkage and the library model.');
+         if(st===9&&k.endsWith('violations')){
+           const key=k.startsWith('Max ')?'drcTiming':k.split(' ')[0].toLowerCase();
+           mark(key,f,line);
+           if(parseFloat(v)>0)flagged('STA.COUNT',9,k+' · '+parseFloat(v),x,'Inspect the detailed timing report at the same corner.',k);
+           return
+         }
          if(st!==9&&st!==10)return;
        }else if(/^(Yosys |[a-f0-9]{6,}[ -]|v\d+\.)/.test(x)){observation(line,'Tool build',x,5);return}
      }

@@ -87,7 +87,7 @@ const specOnly=k=>{const a=specs.filter(x=>x.key===k);return new Set(a.map(x=>x.
  if(orfsText.length===1&&orfsJson.length===1){
     const f=orfsText[0],g=orfsJson[0];
     let agree=0,total=0;
-    for(const label of ['Setup worst slack','Setup TNS','Setup violation count','Hold violation count']){
+    for(const label of ['Setup worst slack','Setup TNS','Setup violation count','Hold violation count','Max slew violation count','Max cap violation count','Max fanout violation count']){
       const a=toolEvidence.filter(x=>x.file===f.path&&x.label===label);
       const b=toolEvidence.filter(x=>x.file===g.path&&x.label===label);
       if(a.length!==1||b.length!==1)continue;
@@ -99,8 +99,8 @@ const specOnly=k=>{const a=specs.filter(x=>x.key===k);return new Set(a.map(x=>x.
          a[0].value+' shown in the text and '+b[0].value+' in the metrics JSON. The difference exceeds the displayed precision.',
          'Verify that these files share a run, corner, mode and units before comparing values.',{f:g,line:b[0].line});
     }
-    if(total)toolEvidence.unshift({file:f.path,line:1,label:'Text / JSON agreement',value:agree+' of '+total+' compared · '+(4-total)+' unavailable',stage:9});
-    if(total!==4)note(f,'Not all four comparison fields are uniquely readable.');
+    if(total)toolEvidence.unshift({file:f.path,line:1,label:'Text / JSON agreement',value:agree+' of '+total+' compared · '+(7-total)+' unavailable',stage:9});
+    if(total!==7)note(f,'Not all seven comparison fields are uniquely readable.');
  }else if(orfsText.length&&orfsJson.length)note(orfsText[0],'Multiple possible timing pairs. Compare one run and corner at a time.');
  const missingViews=new Map(),mappedCounts=new Map();
  for(const c of clocks){
