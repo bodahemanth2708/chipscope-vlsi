@@ -80,6 +80,28 @@ const specOnly=k=>{const a=specs.filter(x=>x.key===k);return new Set(a.map(x=>x.
  for(const [items,dict,code,what]of [[siteRefs,sites,'LEF.SITE','site'],[layerRefs,layers,'LEF.LAYER','layer']])
     if(dict.size)for(const r of items)if(!dict.has(r.n))issue(code,'review',r.stage,r.f,r.line,'Unknown '+what+' '+r.n,'No such '+what+' appears in the supplied technology views.','Verify matching technology LEF and naming conventions.',null,r.n);
  const limits=new Set(),libNames=[...libs.keys()],macroNames=[...macros.keys()];
+ // Reconcile only a single matching pair. Multiple corners or runs need separate scans.
+ const rawReports=files.filter(x=>x.state==='Read'&&x.kind==='Report');
+ const orfsText=rawReports.filter(x=>/(?:^|\/)(?:6_finish|6_finish_report|final-timing)\.rpt(?:\.gz)?$/i.test(x.path));
+ const orfsJson=rawReports.filter(x=>/(?:^|\/)(?:6_report|6_finish|finish)\.json(?:\.gz)?$/i.test(x.path));
+ if(orfsText.length===1&&orfsJson.length===1){
+    const f=orfsText[0],g=orfsJson[0];
+    let agree=0,total=0;
+    for(const label of ['Setup worst slack','Setup TNS','Setup violation count','Hold violation count']){
+      const a=toolEvidence.filter(x=>x.file===f.path&&x.label===label);
+      const b=toolEvidence.filter(x=>x.file===g.path&&x.label===label);
+      if(a.length!==1||b.length!==1)continue;
+      const v=a[0].value.match(/^[-+]?\d+(?:\.(\d+))?$/);if(!v)continue;
+      const tol=label.endsWith('count')?0:0.5*10**(-(v[1]?.length||0))+1e-10;
+      total++;
+      if(Math.abs(+a[0].value- +b[0].value)<=tol)agree++;
+      else issue('RPT.DISAGREE','review',9,f,a[0].line,label+' differs across reports',
+         a[0].value+' shown in the text and '+b[0].value+' in the metrics JSON. The difference exceeds the displayed precision.',
+         'Verify that these files share a run, corner, mode and units before comparing values.',{f:g,line:b[0].line});
+    }
+    if(total)toolEvidence.unshift({file:f.path,line:1,label:'Text / JSON agreement',value:agree+' of '+total+' compared · '+(4-total)+' unavailable',stage:9});
+    if(total!==4)note(f,'Not all four comparison fields are uniquely readable.');
+ }else if(orfsText.length&&orfsJson.length)note(orfsText[0],'Multiple possible timing pairs. Compare one run and corner at a time.');
  const missingViews=new Map(),mappedCounts=new Map();
  for(const c of clocks){
    const time=/^(\d+(?:\.\d+)?)?(fs|ps|ns|us)$/i.exec(c.time||opt.timeUnit||'');

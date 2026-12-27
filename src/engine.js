@@ -30,6 +30,7 @@ function classify(path){
  if(k==='RTL'&&/(?:^|[_/.-])(?:tb|testbench|uvm|sva|assertions?|test)(?:$|[_/.-])/.test(n))k='Testbench';
  if(k==='RTL'&&/(?:^|[_/.-])(?:netlists?|post[_-]?(?:cts|route|syn|synth|pnr)|mapped|gates?|synthesized|syn|synth|gl|pnr)(?:[_.\/-]|$)/.test(n))k='Netlist';
  if(k==='Spec'&&/^(?:txt|csv|md)$/.test(ext)&&/(?:^|[_/.-])(?:timing|report|summary|signoff|drc|lvs|sta|setup|hold|lint|cts|sim|atpg|cdc|rdc|violations|coverage)(?:[_/.-]|$)/.test(n))k='Report';
+ if(k==='Spec'&&/(?:^|\/)(?:6_report|6_finish|finish|5_2_route|5_2_route_drt|route)\.json$/.test(n))k='Report';
  if(k==='Tcl'&&/mmmc|analysis_views/.test(n))k='MMMC';
  return k
 }
