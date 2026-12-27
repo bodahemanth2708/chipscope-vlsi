@@ -1,0 +1,8 @@
+library (demo_tt) {
+  time_unit : "1ns";
+  nom_voltage : 1.8;
+  cell (BUF_X1) {
+    pin (A) { direction : input; }
+    pin (Y) { direction : output; function : "A"; }
+  }
+}

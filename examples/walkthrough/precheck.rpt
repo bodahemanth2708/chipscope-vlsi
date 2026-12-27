@@ -1,0 +1,12 @@
+Simulation: PASSED
+CDC violations: 0
+RDC violations: 0
+Lint errors: 0
+Coverage: 91 %
+Synthesis: successful
+Equivalence: passed
+DFT violations: 0
+Placement violations: 0
+CTS max skew: 0.07 ns
+Routing violations: 0
+Antenna violations: 0

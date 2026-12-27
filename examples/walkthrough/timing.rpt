@@ -1,0 +1,7 @@
+Scenario slow_ss
+Path Type: max
+Setup WNS: -0.184 ns
+Path Type: min
+Hold WNS: 0.023 ns
+Unconstrained endpoints: 3
+Max transition violations: 0
