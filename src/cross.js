@@ -19,7 +19,23 @@ const specOnly=k=>{const a=specs.filter(x=>x.key===k);return new Set(a.map(x=>x.
  if(topName)for(const x of designs)if(x.n!==topName)issue('LINK.DESIGN','review',x.f.stage,x.f,x.line,'Design identity differs: '+x.n,'Expected '+topName+' from '+(desired?'the requirements':'the inferred HDL root')+'.','Check block versus full-chip context and export revisions.',desired||top);
  if(top)for(const alt of tops.filter(t=>t!==top&&t.type!==top.type)){
     const missing=[...top.ports.keys()].filter(n=>!alt.ports.has(n));
-    if(missing.length)issue('LINK.INTERFACE','review',5,alt.f,alt.line,'Top interface changed across views','Absent here: '+missing.slice(0,12).join(', ')+'.','Review bus expansion, renaming, scan ports and synthesis boundary changes.',top)
+    const extra=[...alt.ports.keys()].filter(n=>!top.ports.has(n));
+    for(const [port,p] of top.ports){
+      const q=alt.ports.get(port);if(!q)continue;
+      const diff=[];
+      if(p.dir&&q.dir&&p.dir!==q.dir)diff.push('direction '+p.dir+' vs '+q.dir);
+      if(p.width!=null&&q.width!=null){
+        if(p.width!==q.width)diff.push('width '+p.width+' vs '+q.width);
+        if(p.range&&q.range&&(p.range[2]!==q.range[2]||p.range[3]!==q.range[3]))
+          diff.push('bounds ['+p.range[2]+':'+p.range[3]+'] vs ['+q.range[2]+':'+q.range[3]+']');
+        else if(!!p.range!==!!q.range&&p.width===q.width)diff.push('scalar vs packed port');
+      }else note(alt.f,'Interface width could not be compared for all ports. Check elaborated types.');
+      if(diff.length)issue('LINK.INTERFACE','review',5,alt.f,q.line,'Top port differs across views: '+port,
+          diff.join(', ')+'.','Verify bit order, declared range, parameter overrides and intended port direction.',p,topName+'|'+port);
+    }
+    if(missing.length||extra.length)issue('LINK.INTERFACE','review',5,alt.f,alt.line,'Top interface changed across views',
+      [missing.length?'Absent here: '+missing.slice(0,12).join(', '):'',extra.length?'Additional here: '+extra.slice(0,12).join(', '):''].filter(Boolean).join('. ')+'.',
+      'Review bus expansion, renaming, scan ports and synthesis boundary changes.',top)
  }
  if(top)for(const r of portRefs){
     const name=r.p.replace(/\[\d+\]$/,''),p=top.ports.get(name);
@@ -126,12 +142,35 @@ const specOnly=k=>{const a=specs.filter(x=>x.key===k);return new Set(a.map(x=>x.
    }
    if(!targets.length&&macro&&!lib&&libs.size)issue('NET.LIB','review',5,i.f,i.line,'No timing view for '+i.cell,'A physical abstract exists without a matching Liberty cell.','Include the correct PVT timing library or review the black-box model.',macro,i.cell);
    if(!targets.length&&lib&&!macro&&macros.size)issue('NET.LEF','review',5,i.f,i.line,'No physical view for '+i.cell,'A timing cell exists without a matching LEF macro.','Provide the matching LEF abstract for implementation.',lib,i.cell);
-   for(const [pin,p]of i.pins){
-     const known=targets.find(m=>m.type===i.parent.type)||targets[0];
-     const look=known?.ports||lib?.pins||macro?.pins;
-     if(look?.size&&!look.has(pin)&&!macro?.pins.has(pin)&&!lib?.pins.has(pin)&&!targets.some(m=>m.ports.has(pin))){
-       issue('NET.PIN','review',mapped?5:1,i.f,p.line,'Pin '+pin+' missing on '+i.cell,'Instance '+p.id+' refers to a pin absent from the visible interfaces.'+similar(pin,[...look.keys()]),'Review port spelling, bus notation and the cell revision.',known||lib||macro,i.cell+'|'+pin)
+   const known=targets.find(m=>m.type===i.parent.type)||targets[0];
+   if(i.positional.length){
+     if(known&&!known.conditional&&targets.length===1){
+       for(const site of i.positional)if(site.positions>known.ports.size)
+        issue('NET.ARITY','review',mapped?5:1,i.f,site.line,'Too many positional ports on '+site.id,
+          'The instance has '+site.positions+' connections. '+i.cell+' has '+known.ports.size+' visible ports.',
+          'Check module order and expand macros before elaboration.',known,site.occurrence);
+     }else note(i.f,'Positional pin order requires an unambiguous HDL module.');
+   }
+   const logical=libs.get(i.cell)||[],physical=macros.get(i.cell)||[];
+   if(logical.some(v=>!v.pins.size)||physical.some(v=>!v.pins.size))note(i.f,'Some pin lists could not be verified because a supplied view has no readable pins.');
+   for(const [pin,sites] of i.pins){
+     // A physical-only supply is allowed. A signal must be present in each relevant view.
+     const supply=physical.some(v=>v.pins.get(pin)?.pg)||logical.some(v=>v.pins.get(pin)?.pg);
+     const absent=[];
+     if(known&&!known.ports.has(pin)&&!supply)absent.push(['HDL',known,known.ports]);
+     if(supply&&logical.some(v=>v.pins.has(pin)&&!v.pins.get(pin).pg)&&physical.some(v=>v.pins.get(pin)?.pg))
+       issue('LIB.SUPPLY','review',3,i.f,sites[0].line,'Inconsistent supply role for '+i.cell+'.'+pin,
+         'LEF labels a supply pin that Liberty lists as a signal.','Review power pin associations and pin naming.',lib);
+     if(!supply){
+       const timing=logical.find(v=>v.pins.size&&!v.pins.has(pin));
+       if(timing)absent.push(['Liberty',timing,timing.pins]);
+       const layout=physical.find(v=>v.pins.size&&!v.pins.has(pin)&&![...v.pins.keys()].some(k=>k.startsWith(pin+'[')));
+       if(layout)absent.push(['LEF',layout,layout.pins]);
      }
+     if(!absent.length)continue;
+     const [,where,look]=absent[0],views=absent.map(v=>v[0]).join(', '),hint=similar(pin,[...look.keys()]);
+     for(const p of sites)issue('NET.PIN','review',mapped?5:1,i.f,p.line,'Pin '+pin+' missing on '+i.cell,
+       'Instance '+p.id+' refers to a pin absent from '+views+'.'+hint,'Review port spelling, bus notation and the cell revision.',where,p.occurrence+'|'+pin)
    }
  }
  for(const [n,group]of libs){
@@ -145,21 +184,51 @@ const specOnly=k=>{const a=specs.filter(x=>x.key===k);return new Set(a.map(x=>x.
       if(!q&&!name.includes('[')&&![...macro.pins.keys()].some(x=>x.startsWith(name+'[')))issue('LIB.PIN','review',3,p.f,p.line,n+'.'+name+' absent from LEF','This non-power timing pin has no matching physical pin.','Review bus conventions and special logical pins before replacing the abstract.',macro)
     }
  }
- const paths=new Set(files.map(f=>f.path.replace(/\\/g,'/'))),baseNames=new Map();
- for(const p of paths){const n=p.split('/').pop();baseNames.set(n,(baseNames.get(n)||0)+1)}
+ // Resolve literal references within the supplied inventory, never the host filesystem.
+ const normalizePath=name=>{
+   const out=[];
+   for(const part of name.replace(/\\/g,'/').split('/')){
+     if(!part||part==='.')continue;
+     if(part==='..'&&out.length&&out.at(-1)!=='..')out.pop();else out.push(part)
+   }
+   return out.join('/')
+ };
+ const paths=new Map(),baseNames=new Map();
+ for(const f of files){
+   const path=normalizePath(f.path);getMap(path,paths,f);getMap(path.split('/').pop(),baseNames,f)
+ }
  for(const r of refs){
-   const p=r.path.replace(/\\/g,'/').replace(/^\.\//,'');
-   const base=p.split('/').pop();
-   if(!baseNames.has(base))issue('PATH.MISSING','review',r.f.stage,r.f,r.line,'Referenced file not supplied: '+base,r.path+' is not in the input inventory.','Verify the execution directory, include search paths and selected files.',null,p);
-   else if(baseNames.get(base)>1&&!paths.has(p)&&!paths.has(r.f.path.split('/').slice(0,-1).concat(p).join('/')))
-      issue('PATH.AMBIGUOUS','review',r.f.stage,r.f,r.line,'Multiple candidate files: '+base,'More than one selected file shares this basename.','Confirm search order and active library version.',null,p)
+   const p=normalizePath(r.path),base=p.split('/').pop(),folder=r.f.path.replace(/\\/g,'/').split('/').slice(0,-1);
+   const absolute=/^(?:[A-Za-z]:)?[\\/]/.test(r.path);
+   const matches=new Set(),candidates=baseNames.get(base)||[];
+   const add=path=>{for(const entry of paths.get(normalizePath(path))||[])matches.add(entry)};
+   if(absolute){
+     const root=normalizePath(opt.projectRoot||'');
+     if(root&&p.startsWith(root+'/'))add(p.slice(root.length+1));
+     else if(!root&&candidates.length===1&&candidates[0].path===base){
+       note(r.f,'Absolute path could not be verified without a declared root.');add(base)
+     }
+   }else{
+     const archive=folder.findLastIndex(n=>/\.zip$/i.test(n));
+     const prefix=archive>=0?folder.slice(0,archive+1):r.f.root?[r.f.root]:[];
+     add([...prefix,p].join('/'));
+     add([...folder,p].join('/'))
+   }
+   if(matches.size>1||(!matches.size&&candidates.length>1))
+      issue('PATH.AMBIGUOUS','review',r.f.stage,r.f,r.line,'Multiple candidate files: '+base,'More than one selected file could match '+r.path+'.','Confirm search order and active library version.',null,p);
+   else if(!matches.size)issue('PATH.MISSING','review',r.f.stage,r.f,r.line,'Referenced path not supplied: '+p,r.path+' does not resolve in the project or referencing directory.'+(candidates.length?' A different path shares this filename.':''),'Verify execution directory, include search paths and file selection.',null,p);
+   else{
+     const [target]=matches;
+     if(target.state!=='Read'||target.notes.some(n=>/no complete module|no liberty|no supported|unsupported input/i.test(n)))
+       issue('PATH.UNREAD','review',r.f.stage,r.f,r.line,'Reference could not be checked: '+p,target.path+' is present but its content was unavailable or incomplete.','Load a readable text view and check the file status.',null,p)
+   }
  }
  for(const [f,items] of missingViews){
     const names=[...new Set(items.map(i=>i.cell))],n=items.reduce((a,i)=>a+i.count,0);
     issue('NET.VIEWS','review',5,f,items[0].line,'Missing definitions for '+names.length+' mapped cell types',
       n+' instances cannot be linked. No cell library or macro views were supplied. Examples include '+names.slice(0,5).join(', ')+'.',
       'Load matching Liberty, LEF or module definitions. A synthesis count alone cannot validate pins or behavior.');
-    note(f,'Unverified types include '+names.slice(0,50).join(', ')+(names.length>50?' …':''));
+    note(f,'Pin checks incomplete. Unverified types include '+names.slice(0,50).join(', ')+(names.length>50?' …':''));
  }
  if(gateReports.length===1&&mappedCounts.size&&modules.filter(x=>x.type==='gate').length===1){
    const {f,gates}=gateReports[0];

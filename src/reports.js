@@ -58,6 +58,7 @@ function report(f){
    }
    f.lines((s,line)=>{
      if(!s.trim())return;
+     if(s.trim().length>2400)note(f,'Report interpretation truncated at 2,400 characters per line.');
      const x=s.trim().slice(0,2400),clean=x.replace(/_/g,' ');
      const matches=tests.filter(t=>t[1].test(clean));
      if(/\b(?:setup|path type\s*:\s*max)\b/i.test(clean))timing='setup';
@@ -159,16 +160,51 @@ function report(f){
        flagged('STA.NEGATIVE',9,'Negative timing summary',prev+' → '+x,'Inspect the setup and hold path reports for this scenario.','table');
      if(!/^[-= ]+$/.test(x))prev=x;
      if(/\bslack\b.*\(VIOLATED\)/i.test(x)&&!/-\s*[\d.]/.test(x))flagged('STA.VIOLATED',9,'Timing path reported violated',x,'Inspect the violating path and its constraints.','slack');
+     // Read a structured test count before the generic status classifier.
+     const failedTests=x.match(/\bfailed\s+tests?\s*[:=]\s*(\d[\d,]*)\b/i);
+     if(failedTests){
+       const n=Number(failedTests[1].replace(/,/g,''));
+       mark('sim',f,line);observation(line,'Failed tests',n,2);
+       if(n>0)flagged('RPT.FAIL',2,'Simulation reports '+n+' failed tests',x,'Check the failing tests and the run configuration.','sim');
+     }
      const count=x.match(/(?:\b(?:violations?|errors?|mismatches|shorts|opens|failures|unrouted nets|unconstrained (?:paths|endpoints)|total results generated|failing points|unmatched points|uvm_(?:fatal|error))\b(?:\s*\([^)]*\))?\s*(?:[:=|]|is)?\s*([\d,]+))|(?:\b([\d,]+)\s+(?:unconstrained (?:paths|endpoints)|unrouted nets|(?:DRC |LVS |antenna |CDC |RDC |EM )?(?:errors?|violations?|mismatches|failing points))\b)/i);
      const total=count?Number((count[1]||count[2]).replace(/,/g,'')):null;
-     if(total!==null&&!/\b(?:waived|ignored|suppressed|allowed|limit|threshold|maximum allowed)\b/i.test(x)){
-       let ctx=/unconstrained/i.test(x)?tests.find(a=>a[0]==='uc'):context;
+     if(total!==null&&!/\b(?:limit|threshold|maximum allowed|allowed)\b/i.test(x)){
+       const ctx=/unconstrained/i.test(x)?tests.find(a=>a[0]==='uc'):context;
+       const label=ctx?.[3]||'Reported',stage=ctx?.[2]??10;
        if(ctx)mark(ctx[0],f,line);
-       measured(line,(ctx?.[3]||'Reported')+' count',total,ctx?.[2]??10);
-       if(total>0)flagged('RPT.'+(ctx?.[0]||'COUNT').toUpperCase(),ctx?.[2]??10,(ctx?.[3]||'Report')+' · '+total+' reported',x,'Check the latest run, exact violation categories and applicable waivers. Review the original report.',ctx?.[0]||'count')
+       const subset=/\b(?:waived|ignored|suppressed)\s+(?:(?:DRC|CDC|LVS|RDC)\s+)?(?:violations?|errors?|mismatches?)\b/i.test(x);
+       const countOf=key=>{
+         const rows=[...x.matchAll(new RegExp('\\b'+key+'\\s*[:=]?\\s*(\\d[\\d,]*)\\b|\\b(\\d[\\d,]*)\\s+'+key+'\\b','ig'))];
+         return rows.length===1?Number((rows[0][1]||rows[0][2]).replace(/,/g,'')):null
+       };
+       const waived=countOf('waived'),open=countOf('unwaived');
+       let remaining=total;
+       if(subset&&!/\bunwaived\b/i.test(x)){
+         observation(line,label+' excluded count',total,stage);
+         note(f,'An excluded subset does not specify an outstanding count.');remaining=null
+       }else if(/\bunwaived\s+(?:violations?|errors?)\b/i.test(x)&&!/\bwaived\b/i.test(x)){
+         observation(line,label+' unwaived count',total,stage);
+       }else if(/\b(?:waived|ignored|suppressed|unwaived)\b/i.test(x)){
+         const unclear=subset||(/\bwaived\b/i.test(x)&&waived===null)||(/\bunwaived\b/i.test(x)&&open===null)||(waived===null&&open===null)||waived>total||open>total||
+           (waived!==null&&open!==null&&waived+open!==total)||/\b(?:ignored|suppressed)\b/i.test(x);
+         observation(line,label+' total count',total,stage);
+         if(waived!==null)observation(line,label+' waived count',waived,stage);
+         if(unclear){
+           remaining=null;
+           issue('RPT.WAIVER','review',stage,f,line,label+' waiver balance unclear',x,
+             'Compare total, waived and unwaived counts in a single report section. Check the scope of the waiver.')
+         }else{
+           remaining=open??(total-waived);
+           observation(line,label+' unwaived count',remaining,stage)
+         }
+       }
+       if(remaining!==null)measured(line,label+' count',remaining,stage);
+       if(remaining>0)flagged('RPT.'+(ctx?.[0]||'COUNT').toUpperCase(),stage,label+' · '+remaining+' reported',x,'Check the latest run, exact violation categories and applicable waivers. Review the original report.',ctx?.[0]||'count')
      }
      if(/^(?:\*\*)?\s*(?:error|fatal)(?:\s*:|\s+\[|\s+\()|^UVM_(?:ERROR|FATAL)\s+[@\w]/i.test(x)&&total===null)flagged('RPT.ERROR',context?.[2]??f.stage,'Tool error in the supplied log',x,'Resolve the first originating error and rerun the affected stage.',x.replace(/\d+/g,'@').slice(0,65));
-     if(/\b(?:LVS|verification|simulation|equivalence|compare|formal(?:ity)?|DRC|CDC|RDC|ATPG|test|netlists?|circuits?|result|status)\b.{0,55}\b(?:fail(?:ed)?|incorrect|not equivalent|mismatch(?:ed)?|do not match|not matched)\b/i.test(x)&&!/\b(?:0|no)\s+(?:failed|mismatch|incorrect)|(?:mismatches?|failed)\s*[:=]\s*0\b/i.test(x)||
+     const statusText=x.replace(/\bfailed\s+tests?\s*[:=]\s*[\d,]+|\b(?:did|does|has|have)\s+not\s+fail(?:ed)?\b/ig,'');
+     if(/\b(?:LVS|verification|simulation|equivalence|compare|formal(?:ity)?|DRC|CDC|RDC|ATPG|test|netlists?|circuits?|result|status)\b.{0,55}\b(?:fail(?:ed)?|incorrect|not equivalent|mismatch(?:ed)?|do not match|not matched)\b/i.test(statusText)&&!/\b(?:0|no)\s+(?:failed|mismatch|incorrect)|(?:mismatches?|failed)\s*[:=]\s*0\b/i.test(x)||
           (hint?.[0]==='lvs'&&/^\s*(?:#\s*)?INCORRECT\b/i.test(x))){
        if(context)mark(context[0],f,line);
        flagged('RPT.FAIL',context?.[2]??10,(context?.[3]||'Reported check')+' reports a failure',x,'Confirm report version and scope. Resolve the mismatch or failed check before accepting this run.',context?.[0]||'status')

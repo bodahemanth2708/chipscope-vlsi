@@ -90,7 +90,10 @@ async function ingest(path,size,get,depth=0){
    used+=b.length;
    let text,note;
    if(/\.(?:docx|xlsx)$/i.test(path)){
-     text=await office(b,/\.docx$/i.test(path));note='Text extraction only. Line numbers refer to extracted text, not page or sheet coordinates.'
+     text=await office(b,/\.docx$/i.test(path));
+     const decoded=new TextEncoder().encode(text).byteLength;
+     if(used+decoded>TOTAL)return skip('Extracted Office content exceeds the total decoded file budget.');
+     used+=decoded;note='Text extraction only. Line numbers refer to extracted text, not page or sheet coordinates.'
    }else if(b[0]===255&&b[1]===254)text=new TextDecoder('utf-16le').decode(b);
    else if(b[0]===254&&b[1]===255)text=new TextDecoder('utf-16be').decode(b);
    else if(b.subarray(0,4096).includes(0))return skip('Binary data found. Supply a text export.');
@@ -104,8 +107,10 @@ self.onmessage=async ev=>{
    let {items,opt}=ev.data;kept=[];used=0;omitted=0;sourceOnly=opt.sourceOnly;
    for(let i=0;i<items.length;i++){
      const e=items[i];if(i%20===0)postMessage({progress:'Reading '+e.path,i,n:items.length});
+     const first=kept.length;
      if(e.blob)await ingest(e.path,e.blob.size,async limit=>new Uint8Array(await (limit?e.blob.slice(0,limit):e.blob).arrayBuffer()));
      else queue(e)
+     if(e.blob?.webkitRelativePath)for(let j=first;j<kept.length;j++)kept[j].root=e.path.split('/')[0]
    }
    if(omitted)kept.push({path:omitted+' additional entries',kind:'Limit',skip:'File count exceeds '+MAX+'. Split the project by view.'});
    const report=analyze(kept,opt,(path,i,n)=>{if(i%7===0||n<20)postMessage({progress:'Checking '+path,i,n})});

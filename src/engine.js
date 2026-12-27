@@ -134,7 +134,10 @@ function analyze(records,opt={},progress=()=>{}){
    if(stack.length){let [o,i]=stack.at(-1);issue('LEX.BALANCE','review',f.stage,f,f.line(i),'Unclosed “'+o+'”','No matching delimiter was found in the supplied text.','Check the current scope and any conditional branches.')}
  }
  function getline(f,idx){return f.line(idx)}
- function ref(f,line,path){path=path.replace(/^[{"']+|[}"';]+$/g,'');if(path&&!/[$*?\[\]]/.test(path)&&refs.length<15000)refs.push({f,line,path})}
+ function ref(f,line,path){path=path.replace(/^[{"']+|[}"';]+$/g,'');if(!path)return;
+   if(/[$*?\[\]]/.test(path))note(f,'Dynamic path could not be resolved.');
+   else if(refs.length>=15000)note(f,'Path checks limited to 15,000 references.');
+   else refs.push({f,line,path})}
  function getMap(name,dict,object){if(!dict.has(name))dict.set(name,[]);dict.get(name).push(object)}
  function similar(name,choices){
    if(!name||name.length>80)return '';
@@ -155,6 +158,7 @@ function analyze(records,opt={},progress=()=>{}){
     const text=(entry.text||'').replace(/\r\n?/g,'\n').replace(/^\ufeff/,'');
     const path=entry.path,kind=entry.kind||classify(path);
     const f={path,kind,size:entry.size??text.length,stage:stages[kind]??0,used:[],notes:[],state:entry.skip?'Skipped':'Read'};
+    if(entry.root)f.root=entry.root;
     if(opt.sourceOnly&&kind==='Report'){f.state='Skipped';f.notes.push('Excluded in inputs-only mode.');files.push(f);return}
     if(entry.skip){f.notes.push(entry.skip);files.push(f);return}
     if(entry.note)f.notes.push(entry.note);
@@ -166,7 +170,7 @@ function analyze(records,opt={},progress=()=>{}){
       text:{value:text},
       line:{value:pos=>{let l=0,r=idx.length;while(l+1<r){let m=(l+r)>>1;if(idx[m]<=pos)l=m;else r=m}
         let a=idx[l],n=l*128+1;for(let j=text.indexOf('\n',a);j>=0&&j<pos;j=text.indexOf('\n',j+1))n++;return n}},
-      lines:{value:fn=>{let i=0,n=0;while(i<=text.length){let j=text.indexOf('\n',i);let end=j<0?text.length:j;fn(text.slice(i,Math.min(end,i+16384)),++n,i);if(j<0)break;i=j+1}}},
+      lines:{value:fn=>{let i=0,n=0;while(i<=text.length){let j=text.indexOf('\n',i);let end=j<0?text.length:j;if(end-i>16384)note(f,'Line processing truncated at 16,384 characters.');fn(text.slice(i,Math.min(end,i+16384)),++n,i);if(j<0)break;i=j+1}}},
       snippet:{value:line=>{const a=[];for(let n=Math.max(1,line-2);n<=Math.min(num,line+2);n++){const i=start(n);let j=text.indexOf('\n',i);if(j<0)j=text.length;a.push([n,text.slice(i,Math.min(i+320,j))+(j-i>320?'…':'')])}return a}}
     });
     f.lineCount=num;files.push(f);detect(f,path);
@@ -185,6 +189,10 @@ function analyze(records,opt={},progress=()=>{}){
  const sort={error:0,review:1};
  issues.sort((a,b)=>sort[a.level]-sort[b.level]||a.stage-b.stage||a.file.localeCompare(b.file)||a.line-b.line);
  const flow=Flow.map(st=>({...st,needs:st.needs.map(([k,label])=>({k,label,src:evidence.get(k)||[]})),errors:issues.filter(x=>x.stage===st.id&&x.level==='error').length,reviews:issues.filter(x=>x.stage===st.id&&x.level==='review').length}));
- return {version:'1.1',toolEvidence,files:files.map(f=>({...f})),flow,issues,hidden,facts,metrics:metrics.slice(0,100),specs:specs.slice(0,120).map(({f,line,key,value})=>({file:f.path,line,key,value})),summary:{top:topName||'Not resolved',nodes:[...new Set(techs.map(t=>t.n))],modules:modules.length,cells:libs.size,macros:macros.size,clocks:clocks.length,instances:inst.reduce((a,i)=>a+i.count,0),errors:issues.filter(x=>x.level==='error').length,reviews:issues.filter(x=>x.level==='review').length}};
+ const incomplete=files.filter(f=>!(opt.sourceOnly&&f.kind==='Report')&&
+   (f.state!=='Read'||f.notes.some(n=>/limited to|truncated|exceeded|could not|unsupported|no complete module|no supported|no liberty|replaced some|requires? elaboration|incomplete|read together|unambiguous HDL|does not specify/i.test(n))));
+ const coverage={status:incomplete.length||hidden||!files.some(f=>f.state==='Read')?'incomplete':'processed',
+   limitedFiles:incomplete.map(f=>f.path),suppressed:hidden,scope:'Visible static checks only. Missing stage evidence is reported separately.'};
+ return {version:'1.2',coverage,toolEvidence,files:files.map(f=>({...f})),flow,issues,hidden,facts,metrics:metrics.slice(0,100),specs:specs.slice(0,120).map(({f,line,key,value})=>({file:f.path,line,key,value})),summary:{top:topName||'Not resolved',nodes:[...new Set(techs.map(t=>t.n))],modules:modules.length,cells:libs.size,macros:macros.size,clocks:clocks.length,instances:inst.reduce((a,i)=>a+i.count,0),errors:issues.filter(x=>x.level==='error').length,reviews:issues.filter(x=>x.level==='review').length}};
 }
 if(typeof module!=='undefined'&&module.exports)module.exports={analyze,classify,Flow};

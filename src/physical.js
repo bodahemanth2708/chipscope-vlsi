@@ -40,7 +40,7 @@ function physical(f,entry){
      return
    }
    if(f.kind==='LEF'){
-     const s=f.text.replace(/#[^\n]*/g,'');
+     const s=f.text.replace(/#[^\n]*/g,x=>' '.repeat(x.length));
      let macro=null,pin=null,layer=null,site=null;
      const tokens=/\b(DATABASE\s+MICRONS|MANUFACTURINGGRID|VERSION|TYPE|DIRECTION|WIDTH|USE|SIZE|LAYER|SITE|MACRO|PIN|END)[ \t]+([^\s;]+)(?:[ \t]+BY[ \t]+([^\s;]+))?/gi;
      for(const m of s.matchAll(tokens)){
@@ -79,7 +79,7 @@ function physical(f,entry){
      if(!f.used.length)note(f,'No supported LEF blocks found.');return
    }
    if(f.kind==='DEF'){
-     const s=f.text.replace(/#[^\n]*/g,'');
+     const s=f.text.replace(/#[^\n]*/g,x=>' '.repeat(x.length));
      const design=s.match(/\bDESIGN\s+(\S+?)\s*;/i);
      const scale=s.match(/\bUNITS\s+DISTANCE\s+MICRONS\s+(\d+)/i);
      const d={f,units:scale?+scale[1]:null,line:scale?f.line(scale.index):1,components:new Map(),pins:new Map()};
