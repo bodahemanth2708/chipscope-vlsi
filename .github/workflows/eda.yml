@@ -1,0 +1,39 @@
+name: Physical design validation
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/eda.yml']
+permissions:
+  contents: read
+jobs:
+  measure:
+    name: ${{ matrix.design }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 50
+    strategy:
+      fail-fast: false
+      matrix:
+        design: [gcd, ibex]
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Verify static checker
+        run: |
+          node tests/regression.cjs
+          node tests/edge-cases.cjs
+      - name: Run Yosys and OpenROAD on public reference inputs
+        run: node validate.cjs run ${{ matrix.design }} out
+      - name: Save measurements
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: evidence-${{ matrix.design }}
+          path: |
+            out/*.rpt
+            out/*.json
+            out/*.txt
+            out/*.log
+          if-no-files-found: warn
+          retention-days: 14
