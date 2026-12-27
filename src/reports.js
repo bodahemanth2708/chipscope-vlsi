@@ -17,7 +17,13 @@ function report(f){
    const num='([+-]?(?:\\d+(?:\\.\\d*)?|\\.\\d+)(?:[eE][+-]?\\d+)?)';
    const slack=new RegExp('\\b(wns|tns|worst(?: negative)? slack|total negative slack|slack)\\b\\s*(?:\\((?:VIOLATED|MET|ns|ps)\\))?\\s*[:=|]?\\s*'+num,'ig');
    const targets=[['Coverage (%)',/\b(?:functional |code |overall |total )?coverage\s*[:=]\s*([\d.]+)\s*%/i,'cov',2],['Power limit (mW)',/\btotal (?:on-chip )?power\s*[:=]\s*([\d.e+-]+)\s*(uw|mw|w)\b/i,'watts',10],['IR limit (mV)',/\b(?:worst |max(?:imum)? )?ir[ -]?drop\s*[:=]\s*([\d.e+-]+)\s*(mv|v)\b/i,'ir',10],['Max skew (ns)',/\b(?:maximum |max |clock )?skew\s*[:=]\s*([\d.e+-]+)\s*(ps|ns)\b/i,'skew',7],['Utilization (%)',/\b(?:core )?utilization\s*[:=]\s*([\d.]+)\s*%/i,'place',6]];
-   let prev='';
+   let prev='',lint=false,area=false,gateTable=false,design='',record=false;
+   const gates=new Map(),pathStats=new Map();
+   const observation=(line,label,value,stage)=>{
+      if(toolEvidence.length<1000)toolEvidence.push({file:f.path,line,label,value:String(value),stage});
+      measured(line,label,value,stage)
+   };
+
    const measured=(line,label,value,stage)=>{
      if(metrics.length<1000)metrics.push({file:f.path,line,label,value:String(value),stage});touched=true
    };
@@ -32,6 +38,54 @@ function report(f){
      if(result)for(const [key]of matches){mark(key,f,line);touched=true}
      const context=matches.find(m=>m[0]!=='cov')||hint;
      function flagged(code,stage,title,detail,fix,key){issue(code,'error',stage,f,line,title,'Report evidence: '+detail,fix,null,key);touched=true}
+     // Read explicit measurement headers. Do not interpret delay components as timing summaries.
+     if(line===1&&x==='ChipScope EDA record v1'){record=true;return}
+     if(record){
+       const kv=x.match(/^(Design|Image|Config SHA256|Flow completed|Final stream present|Yosys control|Control cell\/pin findings|Other control findings|Suppressed control findings|Controlled edits caught|Setup worst slack|Hold worst slack|Setup TNS|Hold TNS|Area|Instances|DRC violations|Wire length): (.+)$/);
+       if(kv){
+         const [,k,v]=kv,st=/^(Setup|Hold)/.test(k)?9:k==='DRC violations'?10:k==='Wire length'?8:5;
+         observation(line,k,v,st);
+         if((k==='Flow completed'||k==='Final stream present')&&v==='no')flagged('FLOW.INCOMPLETE',10,'Incomplete implementation evidence',x,'Inspect the flow log and missing outputs.',k);
+         if(k==='Yosys control'&&v!=='accepted')issue('REF.CONTROL','review',5,f,line,'Yosys reference is inconclusive',x,'Resolve baseline linking issues before measuring the edited designs.');
+         if(k==='Controlled edits caught'){
+           const m=v.match(/^(\d+) of (\d+) evaluated \((\d+) attempted\)/);
+           if(m&&(+m[1]!==+m[2]||+m[2]!==+m[3]||!+m[3]))issue('REF.COVERAGE','review',5,f,line,'Controlled edits missed or inconclusive',x,'Check individual cases in comparison.json.');
+         }
+         if(k==='Control cell/pin findings'&&+v>0)issue('REF.EXTRA','review',5,f,line,'Unexpected control findings',x,'Inspect design linkage and the library model.');
+         if(st!==9&&st!==10)return;
+       }else if(/^(Yosys |[a-f0-9]{6,}[ -]|v\d+\.)/.test(x)){observation(line,'Tool build',x,5);return}
+     }
+     const path=x.match(/^Path\s+\d+\s*:\s*(MET|VIOLATED)\s*\(\s*([+-]?(?:\d+\.?\d*|\.\d+))\s*(fs|ps|ns|us)\s*\)\s*(Setup|Hold)\b/i);
+     if(path){
+       const type=path[4].toLowerCase(),unit=path[3].toLowerCase(),value=+path[2],ns=value*({fs:1e-6,ps:.001,ns:1,us:1000})[unit];
+       const st=pathStats.get(type)||{count:0,worst:Infinity};
+       if(ns<st.worst)Object.assign(st,{worst:ns,line,raw:path[2]+' '+unit});
+       st.count++;pathStats.set(type,st);timing=type;mark(type,f,line);
+       if(st.count<=30)measured(line,type+' path slack',path[2]+' '+unit,9);
+       if(value<0||/^violated$/i.test(path[1]))flagged(value<0?'STA.NEGATIVE':'STA.VIOLATED',9,type+' path reported violated',x,'Check this path and the analysis scenario.',type+'|genus');
+       return
+     }
+     if(/^Module:\s+\S+/.test(x)){design=x.split(/\s+/)[1];return}
+     if(/^Lint summary$/i.test(x)){lint=true;return}
+     if(lint&&/^Total:\s*\d+$/i.test(x)){
+       const count=+x.split(':')[1];observation(line,'Timing lint findings',count,9);mark('lint',f,line);
+       if(count)flagged('RPT.TIMINGLINT',9,'Timing lint reported '+count+' issues',x,'Review unconstrained ports, clocks and invalid exceptions.','lint');
+       lint=false;return
+     }
+     if(/^Instance\s+Module\s+Cell-Count\s+Cell-Area\s+Net-Area\s+Total-Area/i.test(x)){area=true;return}
+     if(area){
+       const a=x.split(/\s+/);
+       if(a.length>=6&&a[0]===design&&/^\d+$/.test(a[2])&&isFinite(+a[5])){
+         observation(line,'Synthesis cell count',+a[2],5);observation(line,'Total area (report units)',a[5],5);
+         mark('synth',f,line);area=false;return
+       }
+     }
+     if(/^Gate\s+Instances\s+Area\s+Library\b/i.test(x)){gateTable=true;return}
+     if(gateTable&&/^(?:total|type)\b/i.test(x))gateTable=false;
+     if(gateTable){
+        const a=x.match(/^(\S+)\s+(\d+)\s+[\d.]+\s+(\S+)$/);
+        if(a){gates.set(a[1],(gates.get(a[1])||0)+Number(a[2]));mark('synth',f,line);touched=true;return}
+     }
      for(const m of x.matchAll(slack)){
        const v=+m[2];if(!isFinite(v))continue;
        const label=timing==='hold'?'Hold':timing==='setup'?'Setup':'Timing';
@@ -67,6 +121,11 @@ function report(f){
        if(!cats.has(key))cats.set(key,[]);if(cats.get(key).length<300)cats.get(key).push({f,line,value,stage})
      }
    });
+   for(const [type,st] of pathStats){
+      observation(st.line,type+' paths shown',st.count,9);
+      observation(st.line,'Minimum shown '+type+' slack',st.raw,9);
+   }
+   if(gates.size)gateReports.push({f,gates});
    if(!touched)note(f,'No supported result pattern recognized. This report provides no automatic clearance.');
    if(!f.used.length&&hint)f.used.push(hint[2])
  }

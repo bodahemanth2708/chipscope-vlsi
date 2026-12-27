@@ -80,12 +80,23 @@ const specOnly=k=>{const a=specs.filter(x=>x.key===k);return new Set(a.map(x=>x.
  for(const [items,dict,code,what]of [[siteRefs,sites,'LEF.SITE','site'],[layerRefs,layers,'LEF.LAYER','layer']])
     if(dict.size)for(const r of items)if(!dict.has(r.n))issue(code,'review',r.stage,r.f,r.line,'Unknown '+what+' '+r.n,'No such '+what+' appears in the supplied technology views.','Verify matching technology LEF and naming conventions.',null,r.n);
  const limits=new Set(),libNames=[...libs.keys()],macroNames=[...macros.keys()];
+ const missingViews=new Map(),mappedCounts=new Map();
+ for(const c of clocks){
+   const time=/^(\d+(?:\.\d+)?)?(fs|ps|ns|us)$/i.exec(c.time||opt.timeUnit||'');
+   if(!c.generated&&time&&c.period>0&&toolEvidence.length<1000)
+     toolEvidence.push({file:c.f.path,line:c.line,label:'SDC period · '+c.name,value:+(c.period*(+time[1]||1)*({fs:1e-6,ps:.001,ns:1,us:1000})[time[2].toLowerCase()]).toPrecision(10)+' ns',stage:4});
+ }
  for(const i of inst){
    if(i.parent.type==='tb')continue;
    const targets=(byName.get(i.cell)||[]).filter(o=>o.type!=='tb'),lib=libs.get(i.cell)?.[0],macro=macros.get(i.cell)?.[0];
    const mapped=i.parent.type==='gate'||!!macro||!!lib;
    if(mapped)mark('gate',i.f,i.line,i.cell);
+   if(i.parent.type==='gate'&&!targets.length)mappedCounts.set(i.cell,(mappedCounts.get(i.cell)||0)+i.count);
    if(!targets.length&&!lib&&!macro&&!subckts.has(i.cell.toLowerCase())){
+      if(mapped&&!libs.size&&!macros.size&&!subckts.size){
+        if(!missingViews.has(i.f))missingViews.set(i.f,[]);
+        missingViews.get(i.f).push(i);continue
+      }
       if(limits.size<50&&!limits.has(i.cell)){limits.add(i.cell);
        issue('NET.UNRESOLVED','review',mapped?5:1,i.f,i.line,'Unresolved design unit '+i.cell,i.id+' instantiates this type '+i.count+' time(s) in '+i.parent.name+'.'+similar(i.cell,[...byName.keys(),...libNames,...macroNames]),'Include the correct HDL, hard macro or library view. Check black boxes and mapping.',null,i.cell)}
       else if(!limits.has(i.cell))hidden++;
@@ -120,5 +131,22 @@ const specOnly=k=>{const a=specs.filter(x=>x.key===k);return new Set(a.map(x=>x.
    if(!baseNames.has(base))issue('PATH.MISSING','review',r.f.stage,r.f,r.line,'Referenced file not supplied: '+base,r.path+' is not in the input inventory.','Verify the execution directory, include search paths and selected files.',null,p);
    else if(baseNames.get(base)>1&&!paths.has(p)&&!paths.has(r.f.path.split('/').slice(0,-1).concat(p).join('/')))
       issue('PATH.AMBIGUOUS','review',r.f.stage,r.f,r.line,'Multiple candidate files: '+base,'More than one selected file shares this basename.','Confirm search order and active library version.',null,p)
+ }
+ for(const [f,items] of missingViews){
+    const names=[...new Set(items.map(i=>i.cell))],n=items.reduce((a,i)=>a+i.count,0);
+    issue('NET.VIEWS','review',5,f,items[0].line,'Missing definitions for '+names.length+' mapped cell types',
+      n+' instances cannot be linked. No cell library or macro views were supplied. Examples include '+names.slice(0,5).join(', ')+'.',
+      'Load matching Liberty, LEF or module definitions. A synthesis count alone cannot validate pins or behavior.');
+    note(f,'Unverified types include '+names.slice(0,50).join(', ')+(names.length>50?' …':''));
+ }
+ if(gateReports.length===1&&mappedCounts.size&&modules.filter(x=>x.type==='gate').length===1){
+   const {f,gates}=gateReports[0];
+   const all=new Set([...mappedCounts.keys(),...gates.keys()]);
+   const diff=[...all].filter(k=>mappedCounts.get(k)!==gates.get(k));
+   const line=f.line(f.text.search(/Gate\s+Instances\s+Area\s+Library/i));
+   toolEvidence.push({file:f.path,line,stage:5,label:'Netlist / report counts by cell type',value:(all.size-diff.length)+' of '+all.size+' match'});
+   if(diff.length)issue('SYN.COUNTS','review',5,f,line,'Cell counts differ for '+diff.length+' types',
+      diff.slice(0,5).map(k=>k+' (netlist '+(mappedCounts.get(k)||0)+', report '+(gates.get(k)||0)+')').join(', '),
+      'Check hierarchy, parser coverage and design revisions. Use a flat mapped design and matching gate report.');
  }
  facts.push(['Design units',modules.length+vhdl.length],['Timing cells',libs.size],['Physical macros',macros.size],['Technology layers',layers.size],['Sites',sites.size],['Clock definitions',clocks.length],['Analysis views',views.filter(v=>!v.ref&&v.type==='analysis_view').length]);

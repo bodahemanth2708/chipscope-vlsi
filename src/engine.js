@@ -34,7 +34,7 @@ function classify(path){
  return k
 }
 function analyze(records,opt={},progress=()=>{}){
- const issues=[],seen=new Map(),evidence=new Map(),facts=[],counts=new Map(), files=[];
+ const gateReports=[],toolEvidence=[],issues=[],seen=new Map(),evidence=new Map(),facts=[],counts=new Map(), files=[];
  const modules=[],vhdl=[],inst=[],clocks=[],clkRefs=[],portRefs=[],views=[],refs=[],specs=[],metrics=[],techs=[],dbus=[],defs=[],sites=new Map(),layers=new Map(),layerRefs=[],siteRefs=[],macros=new Map(),libs=new Map(),units=new Map(),designs=[],subckts=new Map(),cats=new Map(),powerDomains=new Set(),powerRefs=[];
  let hidden=0;
  function mark(key,f,line=1,info=''){
@@ -49,7 +49,7 @@ function analyze(records,opt={},progress=()=>{}){
    let uid=code+'|'+f.path+'|'+(key??(line+'|'+title));
    if(seen.has(uid)){seen.get(uid).hits++;return}
    let c=counts.get(code)||0;counts.set(code,c+1);
-   if(issues.length>=1200||c>=60){hidden++;return}
+   if(issues.length>=(opt.benchmark?60000:1200)||c>=(opt.benchmark?20000:60)){hidden++;return}
    let obj={code,level,stage,origin:f.kind==='Report'?'Report':'Static',...loc(f,line),title,why,fix,hits:1};
    if(related?.f)obj.related=loc(related.f,related.line);
    seen.set(uid,obj);issues.push(obj)
@@ -184,6 +184,6 @@ function analyze(records,opt={},progress=()=>{}){
  const sort={error:0,review:1};
  issues.sort((a,b)=>sort[a.level]-sort[b.level]||a.stage-b.stage||a.file.localeCompare(b.file)||a.line-b.line);
  const flow=Flow.map(st=>({...st,needs:st.needs.map(([k,label])=>({k,label,src:evidence.get(k)||[]})),errors:issues.filter(x=>x.stage===st.id&&x.level==='error').length,reviews:issues.filter(x=>x.stage===st.id&&x.level==='review').length}));
- return {version:'1.0',files:files.map(f=>({...f})),flow,issues,hidden,facts,metrics:metrics.slice(0,100),specs:specs.slice(0,120).map(({f,line,key,value})=>({file:f.path,line,key,value})),summary:{top:topName||'Not resolved',nodes:[...new Set(techs.map(t=>t.n))],modules:modules.length,cells:libs.size,macros:macros.size,clocks:clocks.length,instances:inst.reduce((a,i)=>a+i.count,0),errors:issues.filter(x=>x.level==='error').length,reviews:issues.filter(x=>x.level==='review').length}};
+ return {version:'1.1',toolEvidence,files:files.map(f=>({...f})),flow,issues,hidden,facts,metrics:metrics.slice(0,100),specs:specs.slice(0,120).map(({f,line,key,value})=>({file:f.path,line,key,value})),summary:{top:topName||'Not resolved',nodes:[...new Set(techs.map(t=>t.n))],modules:modules.length,cells:libs.size,macros:macros.size,clocks:clocks.length,instances:inst.reduce((a,i)=>a+i.count,0),errors:issues.filter(x=>x.level==='error').length,reviews:issues.filter(x=>x.level==='review').length}};
 }
 if(typeof module!=='undefined'&&module.exports)module.exports={analyze,classify,Flow};

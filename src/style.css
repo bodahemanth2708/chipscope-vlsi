@@ -43,3 +43,5 @@ body{font-size:1rem}p,aside button,.toolbar>*,.demo p,.item,.detail p,.detail se
 select{appearance:none;padding-right:36px;background:white url("data:image/svg+xml,%3Csvg xmlns=%27http://www.w3.org/2000/svg%27 viewBox=%270 0 16 16%27%3E%3Cpath fill=%27none%27 stroke=%27%23254154%27 stroke-width=%271.6%27 d=%27m3 6 5 5 5-5%27/%3E%3C/svg%3E") right 12px center/14px 14px no-repeat}
 @media(max-width:1150px){.subbrand{letter-spacing:.3px;margin-left:36px}.bottom button{gap:6px}}
 @media(max-width:690px){.subbrand{margin-left:0}.eyebrow{font-size:.75rem}.demo p{font-size:.875rem}.toolbar select{padding-right:25px;background-position:right 6px center}}
+
+.demo.evidenceHome{background:#f6faf9;border:1px solid #c4ded8;margin-top:12px}.evidenceInfo{margin:0 0 14px;gap:12px}.evidenceCard,.evidenceCard h3,.evidenceCard .item{overflow-wrap:anywhere;min-width:0}.runCmd{background:#102c38;color:#c1f2e8;border-radius:8px;padding:14px;white-space:pre-wrap;overflow-wrap:anywhere}.tabs{overflow-x:auto}.tabs button{white-space:nowrap}.demo button{flex-shrink:0}
