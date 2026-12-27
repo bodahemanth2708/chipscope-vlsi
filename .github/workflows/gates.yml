@@ -24,7 +24,7 @@ jobs:
           node tests/regression.cjs
           node tests/edge-cases.cjs
           node validation-tests.cjs
-      - name: Run synthesis and test mapped cells against Yosys
+      - name: Compare active cell counts and faults against Yosys
         run: node validate.cjs probe ${{ matrix.design }} out
       - name: Save measurements
         if: always()
