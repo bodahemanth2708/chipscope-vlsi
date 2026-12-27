@@ -16,18 +16,19 @@ jobs:
       matrix:
         design: [gcd, ibex]
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v6
         with:
           persist-credentials: false
       - name: Verify static checker
         run: |
           node tests/regression.cjs
           node tests/edge-cases.cjs
+          node validation-tests.cjs
       - name: Run Yosys and OpenROAD on public reference inputs
         run: node validate.cjs run ${{ matrix.design }} out
       - name: Save measurements
         if: always()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v6
         with:
           name: evidence-${{ matrix.design }}
           path: |
