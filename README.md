@@ -2,7 +2,9 @@
 
 [Open the live app](https://bodahemanth2708.github.io/chipscope-vlsi/) · [Run Yosys and OpenROAD](EDA.md) · [See public validation runs](https://github.com/bodahemanth2708/chipscope-vlsi/actions/workflows/eda.yml)
 
-Version 1.1 adds a separate local Docker runner, a Tool evidence tab, gate-count reconciliation and Genus timing report parsing. Choose Tool validation on the home screen. Use only public designs in GitHub Actions.
+Version 1.2 improves cell linking, interface checks, report interpretation and detection of incomplete scans. See [changes and CI policy](#what-changed-in-12).
+
+Version 1.1 introduced a separate local Docker runner, a Tool evidence tab, gate-count reconciliation and Genus timing report parsing. Choose Tool validation on the home screen. Use only public designs in GitHub Actions.
 
 A browser-based VLSI project checker that works from specifications through sign-off reports. Inspect cross-file mismatches, review the source lines and export findings. Design files are processed locally in a browser worker. No EDA licenses, installation, account or API keys are needed for the checker.
 
@@ -94,3 +96,21 @@ The src directory contains JavaScript, HTML and CSS. build.cjs assembles the eng
 - [SKY130 standard cell library families](https://skywater-pdk.readthedocs.io/en/main/contents/libraries/foundry-provided.html)
 
 These references inform selected checks. ChipScope does not embed those EDA tools and is not affiliated with their developers or commercial vendors.
+
+## What changed in 1.2
+
+Run `node tests/audit.cjs` to check 58 directed cases, including controls, source locations, command exit codes and scope boundaries. The examples were reconstructed from a review of version 1.1. They are development tests. No design accuracy percentage follows from the number passing.
+
+* The Verilog scanner follows comma-separated instance lists and keeps individual pin locations. It checks excess positional arguments when a unique HDL definition is available. A simple assignment under an explicit `default_nettype none` directive can flag an undeclared right-hand signal. These checks do not implement full SystemVerilog elaboration.
+* Top port checks compare directions, simple packed widths, ordered bounds and port names. Review additions such as scan ports, split buses and intended renames. Select matching revisions and one scenario. Library checks compare signal pins across logical and physical views separately and recognize declared supplies.
+* LEF and DEF keep line positions across comments. File references use the selected project root and the file's directory. Supply `--project-root=/original/design/root` on the CLI to map absolute references in a relocated project. Missing, ambiguous and unreadable references have separate diagnostics. No referenced script is executed.
+* Report checks distinguish total, waived and outstanding counts in supported summaries. Inconsistent counts require review. An explicit zero failed-test count does not trigger a failure by itself.
+* An incomplete scan is visible when files or checks hit recognized limits. The structural graph can cover fewer instances than the inventory. A processed scan still has separate stage evidence gaps.
+
+### Use an explicit CI policy
+
+```sh
+node scan.cjs project --inputs-only --fail-on-error --fail-on=NET.PIN,NET.UNRESOLVED,NET.VIEWS,NET.ARITY,LINK.INTERFACE,PATH.MISSING,PATH.UNREAD,PATH.AMBIGUOUS --require=rtl,clock --require-complete
+```
+
+Choose markers for the stage under review. For example, omit `--require=rtl,clock` for a standalone library review. Use `--fail-on-review` to block on any review or error. The JSON separates `scanStatus`, `coverage` and `policy`. Exit 1 indicates a configured finding, 2 a command failure, and 3 missing required evidence or enforced incomplete coverage. Exit 3 takes priority over 1. Without a policy the CLI reports findings without blocking. A passing policy does not certify functional correctness, timing closure or manufacturability.

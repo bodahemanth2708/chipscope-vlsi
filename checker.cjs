@@ -134,7 +134,10 @@ function analyze(records,opt={},progress=()=>{}){
    if(stack.length){let [o,i]=stack.at(-1);issue('LEX.BALANCE','review',f.stage,f,f.line(i),'Unclosed “'+o+'”','No matching delimiter was found in the supplied text.','Check the current scope and any conditional branches.')}
  }
  function getline(f,idx){return f.line(idx)}
- function ref(f,line,path){path=path.replace(/^[{"']+|[}"';]+$/g,'');if(path&&!/[$*?\[\]]/.test(path)&&refs.length<15000)refs.push({f,line,path})}
+ function ref(f,line,path){path=path.replace(/^[{"']+|[}"';]+$/g,'');if(!path)return;
+   if(/[$*?\[\]]/.test(path))note(f,'Dynamic path could not be resolved.');
+   else if(refs.length>=15000)note(f,'Path checks limited to 15,000 references.');
+   else refs.push({f,line,path})}
  function getMap(name,dict,object){if(!dict.has(name))dict.set(name,[]);dict.get(name).push(object)}
  function similar(name,choices){
    if(!name||name.length>80)return '';
@@ -174,13 +177,18 @@ function analyze(records,opt={},progress=()=>{}){
      if(sc[m[2]]*+m[1]<sc[m[4]]*+m[3])issue('RTL.TIMESCALE','error',1,f,f.line(m.index),'Time precision exceeds time unit',m[0],'Use a simulation precision at least as fine as the unit.')
    }
    if(f.kind==='Testbench'||/\b(?:assert\s+property|cover\s+property|uvm_(?:test|env))\b/.test(s))mark('tb',f);
-   let active=null;
+   let active=null,lastNettype='wire';
+   const nettypes=s.matchAll(/^\s*`(?:default_nettype\s+([\w$]+)|resetall)\b/gm);
+   let directive=nettypes.next();
    const stack=[];
    for(const m of s.matchAll(/\b(?:module|macromodule)\s+(?:(?:automatic|static)\s+)?(\\[^\s]+|[a-zA-Z_$][\w$]*)|\b(endmodule|begin|end|endcase|case|casex|casez|endgenerate|generate|endfunction|function|endtask|task|interface|endinterface|package|endpackage)\b/g)){
      const line=f.line(m.index);
      if(m[1]){
        if(active)issue('RTL.UNTERMINATED',conditional?'review':'error',f.stage,f,active.line,'Module has no endmodule','Another module begins before '+active.name+' is closed.','Review the boundary and include order.');
-       active={name:m[1],f,line,from:m.index+m[0].length,ports:new Map(),conditional};continue
+       while(!directive.done&&directive.value.index<m.index){
+         lastNettype=directive.value[1]||'wire';directive=nettypes.next()
+       }
+       active={name:m[1],f,line,strict:!conditional&&lastNettype==='none',from:m.index+m[0].length,ports:new Map(),conditional};continue
      }
      const token=m[2];
      if(token==='endmodule'){
@@ -234,16 +242,19 @@ function analyze(records,opt={},progress=()=>{}){
    function limits(s){
       const b=s.match(/\[\s*([^:\[\]]+)\s*:\s*([^\[\]]+)\s*\]/);
       if(!b||s.indexOf('[')!==s.lastIndexOf('['))return null;
-      let a=bound(b[1]),c=bound(b[2]);return a===null||c===null?null:[Math.min(a,c),Math.max(a,c)]
+      let a=bound(b[1]),c=bound(b[2]);return a===null||c===null?null:[Math.min(a,c),Math.max(a,c),a,c]
    }
    const widthOf=s=>{const b=limits(s);return b?b[1]-b[0]+1:s.includes('[')?null:1};
    let offset=pos+1;
    for(const t of head.split(',')){
      const part=t.split('=')[0].trim(),d=part.match(/\b(input|output|inout|ref)\b/);
      if(d){dir=d[1];width=widthOf(part);range=limits(part)}
-     const id=part.match(/([a-zA-Z_$][\w$]*)\s*(?:\[[^\]]*\]\s*)*$/)?.[1];
+     const escaped=part.match(/\\([^\s]+)$/);
+     const id=escaped?.[1]||part.match(/([a-zA-Z_$][\w$]*)\s*(?:\[[^\]]*\]\s*)*$/)?.[1];
+     if(escaped&&dir){const prefix=part.slice(0,escaped.index);if(d){width=widthOf(prefix);range=limits(prefix)}}
+     if(!id&&part)note(f,'Some port declarations could not be interpreted.');
      if(id){
-       const line=f.line(from+offset+Math.max(0,t.indexOf(id)));
+       const line=f.line(from+offset+Math.max(0,t.lastIndexOf(id)));
        if(rec.ports.has(id))issue('RTL.DUPPORT','review',f.stage,f,line,'Repeated port '+id,name+' declares this port twice.','Check the module interface and conditional branches.',rec.ports.get(id));
        const p={f,line,dir,width,range};rec.ports.set(id,p);declared.set(id,p)
      }
@@ -288,26 +299,90 @@ function analyze(records,opt={},progress=()=>{}){
      }
    }
    if(!tb&&/\balways(?:_ff)?\s*@\s*\(\s*(?:pos|neg)edge/.test(tail))rec.sequential=true;
-   const skip=new Set('if else for foreach while always always_ff always_comb begin end function task unique priority case assign property assert cover and nand or nor not buf xor xnor supply0 supply1 bufif0 bufif1 tran notif0 notif1 return wait repeat initial input output parameter localparam wire reg logic generate'.split(' '));
-   const local=new Map();
-   for(const m of tail.matchAll(/(?:^|\bbegin\s*:\s*[\w$]+\s+|[;:\n])\s*([a-zA-Z_$][\w$]*)\s*(?:#\s*\((?:[^()]|\([^()]*\))*\)\s*)?([a-zA-Z_$][\w$]*|\\\S+)\s*(?:\[[^\]\n]+\]\s*)?\(/g)){
-     const cell=m[1],id=m[2];if(skip.has(cell)||cell.startsWith('$')||(!m[0].includes('#')&&!/\s/.test(m[0].trim().replace(/\($/,'').trim())))continue;
-     const at=m.index+m[0].length-1, stop=closeParen(tail,at);if(stop<0)break;
-     const after=tail.slice(stop+1,stop+60).trimStart();if(after[0]!==';'&&after[0]!==',')continue;
-     const line=lineAt(m.index+m[0].indexOf(cell));
-     if(instNames.has(id)&&!rec.conditional&&!/\bgenerate\b/.test(tail.slice(0,Math.min(8192,tail.length))))issue('NET.DUPINST','review',f.stage,f,line,'Repeated instance '+id,'This name is reused inside '+name+'.','Confirm instance scopes and generate labels.',instNames.get(id),name+'|'+id);
-     if(instNames.size<200000)instNames.set(id,{f,line});
-     let item=local.get(cell);
-     if(!item){item={f,line,cell,id,parent:rec,pins:new Map(),count:0};local.set(cell,item);inst.push(item)}
-     item.count++;
-     const pinSeen=new Set(),nets=new Map();
-     for(const p of tail.slice(at+1,stop).matchAll(/\.([a-zA-Z_$][\w$]*)\s*\(\s*(?:([a-zA-Z_$][\w$]*)\s*\))?/g)){
-       if(p[2])nets.set(p[1],p[2]);
-       if(!item.pins.has(p[1]))item.pins.set(p[1],{f,line:lineAt(at+1+p.index),id});
-       if(pinSeen.has(p[1]))issue('NET.DUPPIN','review',f.stage,f,line,'Repeated named pin '+p[1],id+' connects this pin more than once.','Review named port connections.');pinSeen.add(p[1])
+   // This narrow check only handles a single identifier RHS in a simple scope.
+   if(rec.strict&&!/`|\b(?:import|typedef|generate|function|task|class)\b/.test(body)){
+     const symbols=new Set([...declared.keys(),...defaults.keys()]);
+     for(const m of body.matchAll(/\b(?:parameter|localparam|integer|int|genvar)\b[^;]*?(\w+)\s*(?=[=;,])/g))symbols.add(m[1]);
+     for(const m of tail.matchAll(/\b(?:assign|always_comb)\s+(?:begin\s+)?([a-zA-Z_$][\w$]*)\s*=\s*([a-zA-Z_$][\w$]*)\s*;/g)){
+       if(!symbols.has(m[2]))issue('RTL.UNDECLARED','review',1,f,lineAt(m.index+m[0].lastIndexOf(m[2])),'No visible declaration for '+m[2],
+         'A simple assignment reads this name with default_nettype none. Imported and external declarations require elaboration.',
+         'Check declarations, spelling and compile order in the active design.')
      }
+   }
+   const skip=new Set('if else for foreach while always always_ff always_comb begin end function task unique priority case assign property assert cover and nand or nor not buf xor xnor supply0 supply1 bufif0 bufif1 tran notif0 notif1 return wait repeat initial input output parameter localparam wire reg logic generate'.split(' '));
+   // A declaration shares the type and parameter override across all instances.
+   // Scan each connection list once and split only at top-level commas.
+   const local=new Map(),generated=rec.conditional||/\bgenerate\b/.test(tail);
+   const start=/(?:^|\bbegin\s*:\s*[\w$]+\s+|[;:\n])\s*([a-zA-Z_$][\w$]*)(?=\s|#)\s*/g;
+   const member=/\s*([a-zA-Z_$][\w$]*|\\\S+)\s*(\[[^\]\n]+\]\s*)?\(/y;
+   const delimiter=/\\\S+|[()[\]{},]/g;
+   function storeInstance(cell,id,at,stop,line,offset){
+     if(instNames.has(id)&&!generated)issue('NET.DUPINST','review',f.stage,f,line,'Repeated instance '+id,'This name is reused inside '+name+'.','Confirm instance scopes and generate labels.',instNames.get(id),name+'|'+id);
+     if(instNames.size<200000)instNames.set(id,{f,line});
+     else note(f,'Instance name checks limited to 200,000 names.');
+     let item=local.get(cell);
+     if(!item){item={f,line,cell,id,parent:rec,pins:new Map(),positional:[],count:0};local.set(cell,item);inst.push(item)}
+     item.count++;
+     const occurrence=name+'/'+id+'@'+offset;
+     const pinSeen=new Set(),nets=new Map();
+     const connections=tail.slice(at+1,stop);
+     let depth=0,begin=0,positions=0,named=false;
+     function port(end){
+       const arg=connections.slice(begin,end),part=arg.trim();
+       if(!part.startsWith('.')){positions++;return}
+       named=true;
+       if(part==='.*'){note(f,'Wildcard port connections require elaboration.');return}
+       const pin=part.match(/^\.\s*([a-zA-Z_$][\w$]*)\s*(?:\(|$)/)?.[1];
+       if(!pin){note(f,'Unsupported connection syntax requires elaboration.');return}
+       const atLine=lineAt(at+1+begin+arg.indexOf('.'));
+       const net=part.match(/^\.\s*[\w$]+\s*\(\s*([a-zA-Z_$][\w$]*)\s*\)$/)?.[1];
+       if(net)nets.set(pin,net);
+       else if(!part.includes('('))nets.set(pin,pin);
+       if(pinSeen.has(pin))issue('NET.DUPPIN','review',f.stage,f,atLine,'Repeated named pin '+pin,id+' connects this pin more than once.','Review named port connections.',null,occurrence+'|'+pin);
+       else {
+         if(!item.pins.has(pin))item.pins.set(pin,[]);
+         item.pins.get(pin).push({line:atLine,id,occurrence});pinSeen.add(pin)
+       }
+     }
+     if(connections.trim()){
+       for(const t of connections.matchAll(delimiter)){
+         if(t[0][0]==='\\')continue;
+         if(t[0]===','){if(depth===0){port(t.index);begin=t.index+1}}
+         else depth+='([{'.includes(t[0])?1:-1
+       }
+       port(connections.length)
+     }
+     if(positions&&!named)item.positional.push({positions,line,id,occurrence});
+     if(positions&&named)note(f,'Mixed named and positional connections require elaboration.');
      if(nets.size&&rec.cells.length<60000)rec.cells.push({nets,line,cell,id});
      else if(nets.size)note(f,'Structural graph limited to 60,000 simple instances per module.')
+   }
+   let m;
+   while((m=start.exec(tail))){
+     const cell=m[1];if(skip.has(cell)||cell.startsWith('$'))continue;
+     let cursor=start.lastIndex;
+     if(tail[cursor]==='#'){
+       cursor++;while(/\s/.test(tail[cursor]))cursor++;
+       if(tail[cursor]!=='(')continue;
+       const last=closeParen(tail,cursor);if(last<0)break;
+       cursor=last+1
+     }
+     let more=false;
+     for(;;){
+       member.lastIndex=cursor;
+       const hit=member.exec(tail);
+       if(!hit){if(more)note(f,'Incomplete instance list requires elaboration.');break}
+       const at=member.lastIndex-1,stop=closeParen(tail,at);
+       if(stop<0){note(f,'Incomplete instance connections.');start.lastIndex=tail.length;break}
+       let next=stop+1;while(/\s/.test(tail[next]))next++;
+       if(tail[next]!==';'&&tail[next]!==',')break;
+       const offset=hit.index+hit[0].indexOf(hit[1]);
+       if(hit[2])note(f,'Instance arrays count as one declaration. Expansion requires elaboration.');
+       storeInstance(cell,hit[1],at,stop,lineAt(offset),base+offset);
+       start.lastIndex=next;
+       if(tail[next]===';')break;
+       more=true;cursor=next+1
+     }
    }
  }
 
@@ -446,7 +521,7 @@ function physical(f,entry){
      return
    }
    if(f.kind==='LEF'){
-     const s=f.text.replace(/#[^\n]*/g,'');
+     const s=f.text.replace(/#[^\n]*/g,x=>' '.repeat(x.length));
      let macro=null,pin=null,layer=null,site=null;
      const tokens=/\b(DATABASE\s+MICRONS|MANUFACTURINGGRID|VERSION|TYPE|DIRECTION|WIDTH|USE|SIZE|LAYER|SITE|MACRO|PIN|END)[ \t]+([^\s;]+)(?:[ \t]+BY[ \t]+([^\s;]+))?/gi;
      for(const m of s.matchAll(tokens)){
@@ -485,7 +560,7 @@ function physical(f,entry){
      if(!f.used.length)note(f,'No supported LEF blocks found.');return
    }
    if(f.kind==='DEF'){
-     const s=f.text.replace(/#[^\n]*/g,'');
+     const s=f.text.replace(/#[^\n]*/g,x=>' '.repeat(x.length));
      const design=s.match(/\bDESIGN\s+(\S+?)\s*;/i);
      const scale=s.match(/\bUNITS\s+DISTANCE\s+MICRONS\s+(\d+)/i);
      const d={f,units:scale?+scale[1]:null,line:scale?f.line(scale.index):1,components:new Map(),pins:new Map()};
@@ -618,6 +693,7 @@ function report(f){
    }
    f.lines((s,line)=>{
      if(!s.trim())return;
+     if(s.trim().length>2400)note(f,'Report interpretation truncated at 2,400 characters per line.');
      const x=s.trim().slice(0,2400),clean=x.replace(/_/g,' ');
      const matches=tests.filter(t=>t[1].test(clean));
      if(/\b(?:setup|path type\s*:\s*max)\b/i.test(clean))timing='setup';
@@ -719,16 +795,51 @@ function report(f){
        flagged('STA.NEGATIVE',9,'Negative timing summary',prev+' → '+x,'Inspect the setup and hold path reports for this scenario.','table');
      if(!/^[-= ]+$/.test(x))prev=x;
      if(/\bslack\b.*\(VIOLATED\)/i.test(x)&&!/-\s*[\d.]/.test(x))flagged('STA.VIOLATED',9,'Timing path reported violated',x,'Inspect the violating path and its constraints.','slack');
+     // Read a structured test count before the generic status classifier.
+     const failedTests=x.match(/\bfailed\s+tests?\s*[:=]\s*(\d[\d,]*)\b/i);
+     if(failedTests){
+       const n=Number(failedTests[1].replace(/,/g,''));
+       mark('sim',f,line);observation(line,'Failed tests',n,2);
+       if(n>0)flagged('RPT.FAIL',2,'Simulation reports '+n+' failed tests',x,'Check the failing tests and the run configuration.','sim');
+     }
      const count=x.match(/(?:\b(?:violations?|errors?|mismatches|shorts|opens|failures|unrouted nets|unconstrained (?:paths|endpoints)|total results generated|failing points|unmatched points|uvm_(?:fatal|error))\b(?:\s*\([^)]*\))?\s*(?:[:=|]|is)?\s*([\d,]+))|(?:\b([\d,]+)\s+(?:unconstrained (?:paths|endpoints)|unrouted nets|(?:DRC |LVS |antenna |CDC |RDC |EM )?(?:errors?|violations?|mismatches|failing points))\b)/i);
      const total=count?Number((count[1]||count[2]).replace(/,/g,'')):null;
-     if(total!==null&&!/\b(?:waived|ignored|suppressed|allowed|limit|threshold|maximum allowed)\b/i.test(x)){
-       let ctx=/unconstrained/i.test(x)?tests.find(a=>a[0]==='uc'):context;
+     if(total!==null&&!/\b(?:limit|threshold|maximum allowed|allowed)\b/i.test(x)){
+       const ctx=/unconstrained/i.test(x)?tests.find(a=>a[0]==='uc'):context;
+       const label=ctx?.[3]||'Reported',stage=ctx?.[2]??10;
        if(ctx)mark(ctx[0],f,line);
-       measured(line,(ctx?.[3]||'Reported')+' count',total,ctx?.[2]??10);
-       if(total>0)flagged('RPT.'+(ctx?.[0]||'COUNT').toUpperCase(),ctx?.[2]??10,(ctx?.[3]||'Report')+' · '+total+' reported',x,'Check the latest run, exact violation categories and applicable waivers. Review the original report.',ctx?.[0]||'count')
+       const subset=/\b(?:waived|ignored|suppressed)\s+(?:(?:DRC|CDC|LVS|RDC)\s+)?(?:violations?|errors?|mismatches?)\b/i.test(x);
+       const countOf=key=>{
+         const rows=[...x.matchAll(new RegExp('\\b'+key+'\\s*[:=]?\\s*(\\d[\\d,]*)\\b|\\b(\\d[\\d,]*)\\s+'+key+'\\b','ig'))];
+         return rows.length===1?Number((rows[0][1]||rows[0][2]).replace(/,/g,'')):null
+       };
+       const waived=countOf('waived'),open=countOf('unwaived');
+       let remaining=total;
+       if(subset&&!/\bunwaived\b/i.test(x)){
+         observation(line,label+' excluded count',total,stage);
+         note(f,'An excluded subset does not specify an outstanding count.');remaining=null
+       }else if(/\bunwaived\s+(?:violations?|errors?)\b/i.test(x)&&!/\bwaived\b/i.test(x)){
+         observation(line,label+' unwaived count',total,stage);
+       }else if(/\b(?:waived|ignored|suppressed|unwaived)\b/i.test(x)){
+         const unclear=subset||(/\bwaived\b/i.test(x)&&waived===null)||(/\bunwaived\b/i.test(x)&&open===null)||(waived===null&&open===null)||waived>total||open>total||
+           (waived!==null&&open!==null&&waived+open!==total)||/\b(?:ignored|suppressed)\b/i.test(x);
+         observation(line,label+' total count',total,stage);
+         if(waived!==null)observation(line,label+' waived count',waived,stage);
+         if(unclear){
+           remaining=null;
+           issue('RPT.WAIVER','review',stage,f,line,label+' waiver balance unclear',x,
+             'Compare total, waived and unwaived counts in a single report section. Check the scope of the waiver.')
+         }else{
+           remaining=open??(total-waived);
+           observation(line,label+' unwaived count',remaining,stage)
+         }
+       }
+       if(remaining!==null)measured(line,label+' count',remaining,stage);
+       if(remaining>0)flagged('RPT.'+(ctx?.[0]||'COUNT').toUpperCase(),stage,label+' · '+remaining+' reported',x,'Check the latest run, exact violation categories and applicable waivers. Review the original report.',ctx?.[0]||'count')
      }
      if(/^(?:\*\*)?\s*(?:error|fatal)(?:\s*:|\s+\[|\s+\()|^UVM_(?:ERROR|FATAL)\s+[@\w]/i.test(x)&&total===null)flagged('RPT.ERROR',context?.[2]??f.stage,'Tool error in the supplied log',x,'Resolve the first originating error and rerun the affected stage.',x.replace(/\d+/g,'@').slice(0,65));
-     if(/\b(?:LVS|verification|simulation|equivalence|compare|formal(?:ity)?|DRC|CDC|RDC|ATPG|test|netlists?|circuits?|result|status)\b.{0,55}\b(?:fail(?:ed)?|incorrect|not equivalent|mismatch(?:ed)?|do not match|not matched)\b/i.test(x)&&!/\b(?:0|no)\s+(?:failed|mismatch|incorrect)|(?:mismatches?|failed)\s*[:=]\s*0\b/i.test(x)||
+     const statusText=x.replace(/\bfailed\s+tests?\s*[:=]\s*[\d,]+|\b(?:did|does|has|have)\s+not\s+fail(?:ed)?\b/ig,'');
+     if(/\b(?:LVS|verification|simulation|equivalence|compare|formal(?:ity)?|DRC|CDC|RDC|ATPG|test|netlists?|circuits?|result|status)\b.{0,55}\b(?:fail(?:ed)?|incorrect|not equivalent|mismatch(?:ed)?|do not match|not matched)\b/i.test(statusText)&&!/\b(?:0|no)\s+(?:failed|mismatch|incorrect)|(?:mismatches?|failed)\s*[:=]\s*0\b/i.test(x)||
           (hint?.[0]==='lvs'&&/^\s*(?:#\s*)?INCORRECT\b/i.test(x))){
        if(context)mark(context[0],f,line);
        flagged('RPT.FAIL',context?.[2]??10,(context?.[3]||'Reported check')+' reports a failure',x,'Confirm report version and scope. Resolve the mismatch or failed check before accepting this run.',context?.[0]||'status')
@@ -755,6 +866,7 @@ function report(f){
     const text=(entry.text||'').replace(/\r\n?/g,'\n').replace(/^\ufeff/,'');
     const path=entry.path,kind=entry.kind||classify(path);
     const f={path,kind,size:entry.size??text.length,stage:stages[kind]??0,used:[],notes:[],state:entry.skip?'Skipped':'Read'};
+    if(entry.root)f.root=entry.root;
     if(opt.sourceOnly&&kind==='Report'){f.state='Skipped';f.notes.push('Excluded in inputs-only mode.');files.push(f);return}
     if(entry.skip){f.notes.push(entry.skip);files.push(f);return}
     if(entry.note)f.notes.push(entry.note);
@@ -766,7 +878,7 @@ function report(f){
       text:{value:text},
       line:{value:pos=>{let l=0,r=idx.length;while(l+1<r){let m=(l+r)>>1;if(idx[m]<=pos)l=m;else r=m}
         let a=idx[l],n=l*128+1;for(let j=text.indexOf('\n',a);j>=0&&j<pos;j=text.indexOf('\n',j+1))n++;return n}},
-      lines:{value:fn=>{let i=0,n=0;while(i<=text.length){let j=text.indexOf('\n',i);let end=j<0?text.length:j;fn(text.slice(i,Math.min(end,i+16384)),++n,i);if(j<0)break;i=j+1}}},
+      lines:{value:fn=>{let i=0,n=0;while(i<=text.length){let j=text.indexOf('\n',i);let end=j<0?text.length:j;if(end-i>16384)note(f,'Line processing truncated at 16,384 characters.');fn(text.slice(i,Math.min(end,i+16384)),++n,i);if(j<0)break;i=j+1}}},
       snippet:{value:line=>{const a=[];for(let n=Math.max(1,line-2);n<=Math.min(num,line+2);n++){const i=start(n);let j=text.indexOf('\n',i);if(j<0)j=text.length;a.push([n,text.slice(i,Math.min(i+320,j))+(j-i>320?'…':'')])}return a}}
     });
     f.lineCount=num;files.push(f);detect(f,path);
@@ -802,7 +914,23 @@ function report(f){
  if(topName)for(const x of designs)if(x.n!==topName)issue('LINK.DESIGN','review',x.f.stage,x.f,x.line,'Design identity differs: '+x.n,'Expected '+topName+' from '+(desired?'the requirements':'the inferred HDL root')+'.','Check block versus full-chip context and export revisions.',desired||top);
  if(top)for(const alt of tops.filter(t=>t!==top&&t.type!==top.type)){
     const missing=[...top.ports.keys()].filter(n=>!alt.ports.has(n));
-    if(missing.length)issue('LINK.INTERFACE','review',5,alt.f,alt.line,'Top interface changed across views','Absent here: '+missing.slice(0,12).join(', ')+'.','Review bus expansion, renaming, scan ports and synthesis boundary changes.',top)
+    const extra=[...alt.ports.keys()].filter(n=>!top.ports.has(n));
+    for(const [port,p] of top.ports){
+      const q=alt.ports.get(port);if(!q)continue;
+      const diff=[];
+      if(p.dir&&q.dir&&p.dir!==q.dir)diff.push('direction '+p.dir+' vs '+q.dir);
+      if(p.width!=null&&q.width!=null){
+        if(p.width!==q.width)diff.push('width '+p.width+' vs '+q.width);
+        if(p.range&&q.range&&(p.range[2]!==q.range[2]||p.range[3]!==q.range[3]))
+          diff.push('bounds ['+p.range[2]+':'+p.range[3]+'] vs ['+q.range[2]+':'+q.range[3]+']');
+        else if(!!p.range!==!!q.range&&p.width===q.width)diff.push('scalar vs packed port');
+      }else note(alt.f,'Interface width could not be compared for all ports. Check elaborated types.');
+      if(diff.length)issue('LINK.INTERFACE','review',5,alt.f,q.line,'Top port differs across views: '+port,
+          diff.join(', ')+'.','Verify bit order, declared range, parameter overrides and intended port direction.',p,topName+'|'+port);
+    }
+    if(missing.length||extra.length)issue('LINK.INTERFACE','review',5,alt.f,alt.line,'Top interface changed across views',
+      [missing.length?'Absent here: '+missing.slice(0,12).join(', '):'',extra.length?'Additional here: '+extra.slice(0,12).join(', '):''].filter(Boolean).join('. ')+'.',
+      'Review bus expansion, renaming, scan ports and synthesis boundary changes.',top)
  }
  if(top)for(const r of portRefs){
     const name=r.p.replace(/\[\d+\]$/,''),p=top.ports.get(name);
@@ -909,12 +1037,35 @@ function report(f){
    }
    if(!targets.length&&macro&&!lib&&libs.size)issue('NET.LIB','review',5,i.f,i.line,'No timing view for '+i.cell,'A physical abstract exists without a matching Liberty cell.','Include the correct PVT timing library or review the black-box model.',macro,i.cell);
    if(!targets.length&&lib&&!macro&&macros.size)issue('NET.LEF','review',5,i.f,i.line,'No physical view for '+i.cell,'A timing cell exists without a matching LEF macro.','Provide the matching LEF abstract for implementation.',lib,i.cell);
-   for(const [pin,p]of i.pins){
-     const known=targets.find(m=>m.type===i.parent.type)||targets[0];
-     const look=known?.ports||lib?.pins||macro?.pins;
-     if(look?.size&&!look.has(pin)&&!macro?.pins.has(pin)&&!lib?.pins.has(pin)&&!targets.some(m=>m.ports.has(pin))){
-       issue('NET.PIN','review',mapped?5:1,i.f,p.line,'Pin '+pin+' missing on '+i.cell,'Instance '+p.id+' refers to a pin absent from the visible interfaces.'+similar(pin,[...look.keys()]),'Review port spelling, bus notation and the cell revision.',known||lib||macro,i.cell+'|'+pin)
+   const known=targets.find(m=>m.type===i.parent.type)||targets[0];
+   if(i.positional.length){
+     if(known&&!known.conditional&&targets.length===1){
+       for(const site of i.positional)if(site.positions>known.ports.size)
+        issue('NET.ARITY','review',mapped?5:1,i.f,site.line,'Too many positional ports on '+site.id,
+          'The instance has '+site.positions+' connections. '+i.cell+' has '+known.ports.size+' visible ports.',
+          'Check module order and expand macros before elaboration.',known,site.occurrence);
+     }else note(i.f,'Positional pin order requires an unambiguous HDL module.');
+   }
+   const logical=libs.get(i.cell)||[],physical=macros.get(i.cell)||[];
+   if(logical.some(v=>!v.pins.size)||physical.some(v=>!v.pins.size))note(i.f,'Some pin lists could not be verified because a supplied view has no readable pins.');
+   for(const [pin,sites] of i.pins){
+     // A physical-only supply is allowed. A signal must be present in each relevant view.
+     const supply=physical.some(v=>v.pins.get(pin)?.pg)||logical.some(v=>v.pins.get(pin)?.pg);
+     const absent=[];
+     if(known&&!known.ports.has(pin)&&!supply)absent.push(['HDL',known,known.ports]);
+     if(supply&&logical.some(v=>v.pins.has(pin)&&!v.pins.get(pin).pg)&&physical.some(v=>v.pins.get(pin)?.pg))
+       issue('LIB.SUPPLY','review',3,i.f,sites[0].line,'Inconsistent supply role for '+i.cell+'.'+pin,
+         'LEF labels a supply pin that Liberty lists as a signal.','Review power pin associations and pin naming.',lib);
+     if(!supply){
+       const timing=logical.find(v=>v.pins.size&&!v.pins.has(pin));
+       if(timing)absent.push(['Liberty',timing,timing.pins]);
+       const layout=physical.find(v=>v.pins.size&&!v.pins.has(pin)&&![...v.pins.keys()].some(k=>k.startsWith(pin+'[')));
+       if(layout)absent.push(['LEF',layout,layout.pins]);
      }
+     if(!absent.length)continue;
+     const [,where,look]=absent[0],views=absent.map(v=>v[0]).join(', '),hint=similar(pin,[...look.keys()]);
+     for(const p of sites)issue('NET.PIN','review',mapped?5:1,i.f,p.line,'Pin '+pin+' missing on '+i.cell,
+       'Instance '+p.id+' refers to a pin absent from '+views+'.'+hint,'Review port spelling, bus notation and the cell revision.',where,p.occurrence+'|'+pin)
    }
  }
  for(const [n,group]of libs){
@@ -928,21 +1079,51 @@ function report(f){
       if(!q&&!name.includes('[')&&![...macro.pins.keys()].some(x=>x.startsWith(name+'[')))issue('LIB.PIN','review',3,p.f,p.line,n+'.'+name+' absent from LEF','This non-power timing pin has no matching physical pin.','Review bus conventions and special logical pins before replacing the abstract.',macro)
     }
  }
- const paths=new Set(files.map(f=>f.path.replace(/\\/g,'/'))),baseNames=new Map();
- for(const p of paths){const n=p.split('/').pop();baseNames.set(n,(baseNames.get(n)||0)+1)}
+ // Resolve literal references within the supplied inventory, never the host filesystem.
+ const normalizePath=name=>{
+   const out=[];
+   for(const part of name.replace(/\\/g,'/').split('/')){
+     if(!part||part==='.')continue;
+     if(part==='..'&&out.length&&out.at(-1)!=='..')out.pop();else out.push(part)
+   }
+   return out.join('/')
+ };
+ const paths=new Map(),baseNames=new Map();
+ for(const f of files){
+   const path=normalizePath(f.path);getMap(path,paths,f);getMap(path.split('/').pop(),baseNames,f)
+ }
  for(const r of refs){
-   const p=r.path.replace(/\\/g,'/').replace(/^\.\//,'');
-   const base=p.split('/').pop();
-   if(!baseNames.has(base))issue('PATH.MISSING','review',r.f.stage,r.f,r.line,'Referenced file not supplied: '+base,r.path+' is not in the input inventory.','Verify the execution directory, include search paths and selected files.',null,p);
-   else if(baseNames.get(base)>1&&!paths.has(p)&&!paths.has(r.f.path.split('/').slice(0,-1).concat(p).join('/')))
-      issue('PATH.AMBIGUOUS','review',r.f.stage,r.f,r.line,'Multiple candidate files: '+base,'More than one selected file shares this basename.','Confirm search order and active library version.',null,p)
+   const p=normalizePath(r.path),base=p.split('/').pop(),folder=r.f.path.replace(/\\/g,'/').split('/').slice(0,-1);
+   const absolute=/^(?:[A-Za-z]:)?[\\/]/.test(r.path);
+   const matches=new Set(),candidates=baseNames.get(base)||[];
+   const add=path=>{for(const entry of paths.get(normalizePath(path))||[])matches.add(entry)};
+   if(absolute){
+     const root=normalizePath(opt.projectRoot||'');
+     if(root&&p.startsWith(root+'/'))add(p.slice(root.length+1));
+     else if(!root&&candidates.length===1&&candidates[0].path===base){
+       note(r.f,'Absolute path could not be verified without a declared root.');add(base)
+     }
+   }else{
+     const archive=folder.findLastIndex(n=>/\.zip$/i.test(n));
+     const prefix=archive>=0?folder.slice(0,archive+1):r.f.root?[r.f.root]:[];
+     add([...prefix,p].join('/'));
+     add([...folder,p].join('/'))
+   }
+   if(matches.size>1||(!matches.size&&candidates.length>1))
+      issue('PATH.AMBIGUOUS','review',r.f.stage,r.f,r.line,'Multiple candidate files: '+base,'More than one selected file could match '+r.path+'.','Confirm search order and active library version.',null,p);
+   else if(!matches.size)issue('PATH.MISSING','review',r.f.stage,r.f,r.line,'Referenced path not supplied: '+p,r.path+' does not resolve in the project or referencing directory.'+(candidates.length?' A different path shares this filename.':''),'Verify execution directory, include search paths and file selection.',null,p);
+   else{
+     const [target]=matches;
+     if(target.state!=='Read'||target.notes.some(n=>/no complete module|no liberty|no supported|unsupported input/i.test(n)))
+       issue('PATH.UNREAD','review',r.f.stage,r.f,r.line,'Reference could not be checked: '+p,target.path+' is present but its content was unavailable or incomplete.','Load a readable text view and check the file status.',null,p)
+   }
  }
  for(const [f,items] of missingViews){
     const names=[...new Set(items.map(i=>i.cell))],n=items.reduce((a,i)=>a+i.count,0);
     issue('NET.VIEWS','review',5,f,items[0].line,'Missing definitions for '+names.length+' mapped cell types',
       n+' instances cannot be linked. No cell library or macro views were supplied. Examples include '+names.slice(0,5).join(', ')+'.',
       'Load matching Liberty, LEF or module definitions. A synthesis count alone cannot validate pins or behavior.');
-    note(f,'Unverified types include '+names.slice(0,50).join(', ')+(names.length>50?' …':''));
+    note(f,'Pin checks incomplete. Unverified types include '+names.slice(0,50).join(', ')+(names.length>50?' …':''));
  }
  if(gateReports.length===1&&mappedCounts.size&&modules.filter(x=>x.type==='gate').length===1){
    const {f,gates}=gateReports[0];
@@ -1015,6 +1196,10 @@ function report(f){
  const sort={error:0,review:1};
  issues.sort((a,b)=>sort[a.level]-sort[b.level]||a.stage-b.stage||a.file.localeCompare(b.file)||a.line-b.line);
  const flow=Flow.map(st=>({...st,needs:st.needs.map(([k,label])=>({k,label,src:evidence.get(k)||[]})),errors:issues.filter(x=>x.stage===st.id&&x.level==='error').length,reviews:issues.filter(x=>x.stage===st.id&&x.level==='review').length}));
- return {version:'1.1',toolEvidence,files:files.map(f=>({...f})),flow,issues,hidden,facts,metrics:metrics.slice(0,100),specs:specs.slice(0,120).map(({f,line,key,value})=>({file:f.path,line,key,value})),summary:{top:topName||'Not resolved',nodes:[...new Set(techs.map(t=>t.n))],modules:modules.length,cells:libs.size,macros:macros.size,clocks:clocks.length,instances:inst.reduce((a,i)=>a+i.count,0),errors:issues.filter(x=>x.level==='error').length,reviews:issues.filter(x=>x.level==='review').length}};
+ const incomplete=files.filter(f=>!(opt.sourceOnly&&f.kind==='Report')&&
+   (f.state!=='Read'||f.notes.some(n=>/limited to|truncated|exceeded|could not|unsupported|no complete module|no supported|no liberty|replaced some|requires? elaboration|incomplete|read together|unambiguous HDL|does not specify/i.test(n))));
+ const coverage={status:incomplete.length||hidden||!files.some(f=>f.state==='Read')?'incomplete':'processed',
+   limitedFiles:incomplete.map(f=>f.path),suppressed:hidden,scope:'Visible static checks only. Missing stage evidence is reported separately.'};
+ return {version:'1.2',coverage,toolEvidence,files:files.map(f=>({...f})),flow,issues,hidden,facts,metrics:metrics.slice(0,100),specs:specs.slice(0,120).map(({f,line,key,value})=>({file:f.path,line,key,value})),summary:{top:topName||'Not resolved',nodes:[...new Set(techs.map(t=>t.n))],modules:modules.length,cells:libs.size,macros:macros.size,clocks:clocks.length,instances:inst.reduce((a,i)=>a+i.count,0),errors:issues.filter(x=>x.level==='error').length,reviews:issues.filter(x=>x.level==='review').length}};
 }
 if(typeof module!=='undefined'&&module.exports)module.exports={analyze,classify,Flow};

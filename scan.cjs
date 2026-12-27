@@ -5,11 +5,18 @@ const {analyze,classify}=require('./checker.cjs');
 const args=process.argv.slice(2),opt={sourceOnly:args.includes('--inputs-only'),timeUnit:args.find(x=>x.startsWith('--time='))?.slice(7)||''};
 const folder=args.find(x=>!x.startsWith('--'));
 if(!folder||args.includes('--help')){
- console.error('node scan.cjs PROJECT_DIRECTORY [--inputs-only] [--time=ns|ps|us] [--fail-on-error]\nWrites a JSON review to stdout. Save it outside the input directory.');
+ console.error('node scan.cjs PROJECT_DIRECTORY [--inputs-only] [--time=ns|ps|us] [--fail-on-error] [--fail-on-review] [--fail-on=RULE,RULE] [--require-complete] [--require=rtl,clock] [--project-root=PATH]\nWrites a JSON review to stdout. Save it outside the input directory.');
  process.exit(folder?0:2)
 }
 const root=path.resolve(folder),limit=40*1024*1024;
 let used=0,omitted=0,records=[];
+const list=key=>[...new Set(args.filter(a=>a.startsWith(key+'=')).flatMap(a=>a.slice(key.length+1).split(',')).map(v=>v.trim()))];
+const rules=list('--fail-on'),required=list('--require');
+opt.projectRoot=args.find(a=>a.startsWith('--project-root='))?.slice(15)||root;
+const blockReviews=args.includes('--fail-on-review'),blockErrors=blockReviews||args.includes('--fail-on-error'),requireComplete=args.includes('--require-complete');
+if(rules.some(x=>!/^[A-Z][A-Z0-9_]*\.[A-Z0-9_]+$/.test(x))||args.some(a=>a.startsWith('--')&&!/^(?:--(?:inputs-only|fail-on-review|fail-on-error|require-complete)|--time=(?:ns|ps|us)|--(?:require|fail-on|project-root)=.+)$/.test(a))){
+ console.error('Invalid scan option or rule. Check node scan.cjs --help.');process.exit(2)
+}
 function visit(dir){
  for(const entry of fs.readdirSync(dir,{withFileTypes:true}).sort((a,b)=>a.name.localeCompare(b.name))){
    if(['.git','node_modules','__pycache__'].includes(entry.name))continue;
@@ -42,6 +49,17 @@ try{
  visit(root);
  if(omitted)records.push({path:'Additional entries',skip:'2,500 entry budget reached. Some directories or files were omitted.'});
  const r=analyze(records,opt);r.mode=opt.sourceOnly?'Inputs only':'Inputs and reports';
+ const markers=new Map(r.flow.flatMap(stage=>stage.needs.map(n=>[n.k,n.src.length])));
+ if(required.some(k=>!markers.has(k)))throw Error('Unknown required marker. Options: '+[...markers.keys()].join(', '));
+ const missing=required.filter(k=>!markers.get(k));
+ const blocked=[...new Set(r.issues.filter(i=>rules.includes(i.code)||(blockErrors&&i.level==='error')||(blockReviews&&i.level==='review')).map(i=>i.code))];
+ const partial=r.coverage.status==='incomplete'||missing.length>0;
+ const configured=!!(blockErrors||rules.length||required.length||requireComplete);
+ const failIncomplete=missing.length>0||(requireComplete&&partial);
+ r.scanStatus=partial?'incomplete':'processed';
+ r.policy={configured,blockErrors,blockReviews,requireComplete,rules,blocked,required,missing,
+   status:!configured?'not requested':blocked.length?'failed':partial?'incomplete':'passed'};
  process.stdout.write(JSON.stringify(r,null,2)+'\n');
- if(args.includes('--fail-on-error')&&r.summary.errors)process.exitCode=1
+ if(failIncomplete)process.exitCode=3;
+ else if(blocked.length)process.exitCode=1
 }catch(e){console.error(e.message);process.exitCode=2}
