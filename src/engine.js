@@ -108,12 +108,12 @@ function analyze(records,opt={},progress=()=>{}){
  function clean(f,style){
    const s=f.text,tcl=style==='tcl',v=style==='v',lib=style==='lib';
    let re=tcl?/^[ \t]*#[^\n]*|"(?:\\[\s\S]|[^"\\])*"|\\[^\n]/gm:
-     /\/\*[\s\S]*?(?:\*\/|$)|\/\/[^\n]*|"(?:\\[\s\S]|[^"\\])*(?:"|$)|^[ \t]*#[^\n]*/gm;
+     /\/\*[\s\S]*?(?:\*\/|(?![\s\S]))|\/\/[^\n]*|"(?:\\[\s\S]|[^"\\])*(?:"|$)|^[ \t]*#[^\n]*/gm;
    return s.replace(re,(x,idx)=>{
      if(x.startsWith('"')){
        if(!x.endsWith('"')||x.length===1)issue('LEX.STRING','review',f.stage,f,f.line(idx),'String may be unterminated','A double-quoted value extends to the end of this file.','Check escaping, includes and the closing quote.');
        if(tcl||lib)return x
-     }else if(x.startsWith('/*')&&!x.endsWith('*/')){
+     }else if(x.startsWith('/*')&&(x.length<4||!x.endsWith('*/'))){
         issue('LEX.COMMENT','error',f.stage,f,f.line(idx),'Unterminated block comment','A comment begins here and reaches the end of the file.','Close the comment with */.')
      }else if(v&&x.trim().startsWith('#'))return x;
      else if(tcl&&x.startsWith('\\'))return x;

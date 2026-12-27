@@ -3,13 +3,14 @@ const $=id=>document.getElementById(id),esc=x=>String(x??'').replace(/[&<>"']/g,
 const icon=n=>'<svg class="ico" aria-hidden="true"><use href="#'+n+'"/></svg>';
 document.querySelectorAll('[data-icon]').forEach(e=>e.innerHTML=icon(e.dataset.icon));
 const flow=bundle.Flow;
+let measuredDemo=false;
 let last=null,items=[],result=null,worker=null,example=false,stage='',tab='Findings',selected=-1,labels={},cfg={target:'',timeUnit:''},limit=100;
 const tabs=['Findings','Stage coverage','Files','Design data','Tool evidence'];
 const pathEnd=p=>p.split('/').pop(),tag=(text,cls='')=>'<span class="tag '+cls+'">'+esc(text)+'</span>';
 const matches=(text,q)=>String(text).toLowerCase().includes(q);
 const size=x=>x>=1048576?(x/1048576).toFixed(1)+' MiB':x>=1024?(x/1024).toFixed(1)+' KiB':x+' B';
 function modal(title,html){$('title').textContent=title;$('dialogBody').innerHTML=html;if(!$('modal').open)$('modal').showModal()}
-function state(s){['home','busy','result'].forEach(id=>$(id).hidden=id!==s);$('export').hidden=s!=='result';$('clear').hidden=s!=='result';$('crumb').textContent=s==='home'?'No project loaded':s==='busy'?'Scanning locally':(example?'Example project':'Project workspace')+'  /  '+result.files.length+' entries'}
+function state(s){['home','busy','result'].forEach(id=>$(id).hidden=id!==s);$('export').hidden=s!=='result';$('clear').hidden=s!=='result';$('crumb').textContent=s==='home'?'No project loaded':s==='busy'?'Scanning locally':(measuredDemo?'Public GCD measurement':example?'Example project':'Project workspace')+'  /  '+result.files.length+' entries'}
 function nav(){
  $('nav').innerHTML='<button data-do="all" class="'+(!stage?'active':'')+'">'+icon('scan')+'Project overview</button><div class="sect">DESIGN FLOW</div>'+flow.map((a,i)=>{
   const s=result?.flow[i],n=s?s.errors+s.reviews:0;
@@ -30,17 +31,17 @@ function scan(){
    const d=e.data;
    if(d.error)return fail(d.error);
    if(d.progress){$('busyText').textContent=d.progress;$('bar').value=100*(d.i+1)/d.n;return}
-   last={items,cfg,example};result=d.report;result.mode=cfg.sourceOnly?'Inputs only':'Inputs and reports';worker.terminate();worker=null;labels={};selected=-1;stage='';$('stage').value='';$('search').value='';$('severity').value='';limit=100;
+   last={items,cfg,example,measuredDemo};result=d.report;result.mode=cfg.sourceOnly?'Inputs only':'Inputs and reports';worker.terminate();worker=null;labels={};selected=-1;stage='';$('stage').value='';$('search').value='';$('severity').value='';limit=100;
    tab=result.issues.length?'Findings':result.toolEvidence.some(x=>!x.label.startsWith('SDC period'))&&result.files.some(x=>x.kind==='Report'&&x.state==='Read')?'Tool evidence':'Stage coverage';
    state('result');draw()
  };
  worker.postMessage({items:cfg.target?[{path:'Project settings.spec',text:cfg.target},...items]:items,opt:{timeUnit:cfg.timeUnit,sourceOnly:cfg.sourceOnly}})
 }
-function cancel(){if(worker)worker.terminate();worker=null;if(last){items=last.items;cfg=last.cfg;example=last.example}else{items=[];cfg={target:'',timeUnit:''};example=false}state(result?'result':'home');nav()}
-function reset(){last=null;for(const key of ['dialogBody','stats','project','notice','busyText','content','tabs','designLabel'])$(key).replaceChildren();$('search').value='';items=[];example=false;result=null;stage='';labels={};cfg={target:'',timeUnit:''};cancel()}
+function cancel(){if(worker)worker.terminate();worker=null;if(last){items=last.items;cfg=last.cfg;example=last.example;measuredDemo=last.measuredDemo}else{items=[];cfg={target:'',timeUnit:''};example=false}state(result?'result':'home');nav()}
+function reset(){measuredDemo=false;last=null;for(const key of ['dialogBody','stats','project','notice','busyText','content','tabs','designLabel'])$(key).replaceChildren();$('search').value='';items=[];example=false;result=null;stage='';labels={};cfg={target:'',timeUnit:''};cancel()}
 function add(files){
  if(!files.length)return;
- if(example){items=[];example=false}
+ if(example){items=[];example=false;measuredDemo=false}
  const map=new Map(items.map(e=>[e.path,e]));
  for(const file of files){
    let path=file.webkitRelativePath||file.name;map.set(path,{path,blob:file})
@@ -49,7 +50,7 @@ function add(files){
 }
 function draw(){
  nav();const r=result,s=r.summary;
- $('project').textContent=s.top==='Not resolved'?(example?'Example project':'Project review'):s.top;
+ $('project').textContent=s.top==='Not resolved'?(measuredDemo?'GCD · Nangate45':example?'Example project':'Project review'):s.top;
  $('designLabel').textContent=(example?'SAMPLE':'LOCAL')+(cfg.sourceOnly?' / INPUTS ONLY':'')+'   /   '+(s.nodes.length?s.nodes.join(' · ')+' nm hint':'node unknown')+'   /   '+s.clocks+' clock'+(s.clocks===1?'':'s');
  const missed=r.flow.flatMap(x=>x.needs).filter(x=>!x.src.length).length,skip=r.files.filter(f=>['Skipped','Partial','Inventory','Header only','Empty'].includes(f.state)).length;
  $('stats').innerHTML=[[s.errors,'Errors','err','errors'],[s.reviews,'To review','warn','reviews'],[missed,'Evidence gaps','','gaps'],[r.files.length,'Input entries','','inventory']].map(([n,t,c,a])=>'<button data-do="'+a+'" class="stat '+c+'"><strong>'+n+'</strong><span>'+t+'</span></button>').join('');
@@ -125,14 +126,19 @@ function filter(t='Findings',st='',sev=''){tab=t;stage=st;$('search').value='';$
 document.addEventListener('click',e=>{
  const b=e.target.closest('[data-do]');if(!b)return;const a=b.dataset.do,n=+b.dataset.n;
  if(a==='close')return $('modal').close();
+ if(a==='measured'&&!result){
+  $('modal').close();
+  cfg={target:'',timeUnit:'',sourceOnly:false};example=true;measuredDemo=true;
+  items=[{path:'gcd/evidence.rpt',text:recordedGcd}];scan();return
+ }
  if(a==='eda'){
-  modal('Tool validation','<p>The browser reads files locally. Yosys and OpenROAD run separately in a Linux container on your machine. Use Node.js 20+ and Docker with Linux containers.</p><h3>1. Run the reference flow</h3><p>Get the <a href="https://github.com/bodahemanth2708/chipscope-vlsi" target="_blank" rel="noopener noreferrer">ChipScope repository</a> and open a terminal there. Choose a fresh output folder.</p><pre class="runCmd">node validate.cjs run ibex ibex-run</pre><p>For a smaller GCD test, use <code>node validate.cjs run gcd gcd-run</code>. For your own trusted project, see the <a href="https://github.com/bodahemanth2708/chipscope-vlsi/blob/main/EDA.md" target="_blank" rel="noopener noreferrer">local run guide</a>. Keep private inputs off public services.</p><h3>2. Select the report</h3><p>Open <b>evidence.rpt</b> from the run folder. You can also select a mapped netlist, SDC and corresponding Genus reports together. Inspect Tool evidence for values and Findings for issues.</p><h3>3. Verify the scope</h3><p>Check the original logs and comparison.json. Six inserted cell and pin defects test two rule families. They do not establish production accuracy. Final layout generation alone cannot establish timing closure.</p><div class="actions"><button data-do="importEvidence" class="primary">Select report files</button><button data-do="close">Close</button></div>');return
+  modal('Tool validation',''+(result?'':'<h3>Explore a measured run</h3><p>Review the <a href="https://github.com/bodahemanth2708/chipscope-vlsi/actions/runs/52045429959" target="_blank" rel="noopener noreferrer">archived GCD measurement</a> on Nangate45. Routing DRC reported zero violations, while setup timing failed. This snapshot predates the multiline comment fix.</p><button data-do="measured">Inspect GCD result</button>')+'<p>The browser reads files locally. Yosys and OpenROAD run separately in a Linux container on your machine. Use Node.js 20+ and Docker with Linux containers.</p><h3>1. Run the reference flow</h3><p>Get the <a href="https://github.com/bodahemanth2708/chipscope-vlsi" target="_blank" rel="noopener noreferrer">ChipScope repository</a> and open a terminal there. Choose a fresh output folder.</p><pre class="runCmd">node validate.cjs run ibex ibex-run</pre><p>For a smaller GCD test, use <code>node validate.cjs run gcd gcd-run</code>. For your own trusted project, see the <a href="https://github.com/bodahemanth2708/chipscope-vlsi/blob/main/EDA.md" target="_blank" rel="noopener noreferrer">local run guide</a>. Keep private inputs off public services.</p><h3>2. Select the report</h3><p>Open <b>evidence.rpt</b> from the run folder. You can also select a mapped netlist, SDC and corresponding Genus reports together. Inspect Tool evidence for values and Findings for issues.</p><h3>3. Verify the scope</h3><p>Check the original logs and comparison.json. Six inserted cell and pin defects test two rule families. They do not establish production accuracy. Final layout generation alone cannot establish timing closure.</p><div class="actions"><button data-do="importEvidence" class="primary">Select report files</button><button data-do="close">Close</button></div>');return
  }
  if(a==='importEvidence'){$('modal').close();cfg.sourceOnly=false;return $('pick').click()}
  if(a==='help')return help();
  if(a==='settings')return showSettings();
  if(a==='apply'){cfg={target:$('targets').value.trim(),timeUnit:$('tu').value,sourceOnly:$('mode').value==='inputs'};$('modal').close();if(items.length||cfg.target)scan();else $('crumb').textContent=cfg.sourceOnly?'Inputs only':'No project loaded';return}
- if(a==='demo'){items=bundle.walk;cfg={target:'',timeUnit:'',sourceOnly:cfg.sourceOnly};example=true;scan();return}
+ if(a==='demo'){measuredDemo=false;items=bundle.walk;cfg={target:'',timeUnit:'',sourceOnly:cfg.sourceOnly};example=true;scan();return}
  if(a==='cancel')return cancel();
  if(a==='files'||a==='folder')return $(a==='files'?'pick':'folder').click();
  if(a==='clear')return reset();
@@ -156,4 +162,6 @@ $('stage').onchange=e=>{stage=e.target.value;limit=100;draw()};
 document.addEventListener('dragover',e=>{if(e.dataTransfer.types.includes('Files')){e.preventDefault();document.body.classList.add('drag')}});
 document.addEventListener('dragleave',e=>{if(!e.relatedTarget)document.body.classList.remove('drag')});
 document.addEventListener('drop',e=>{e.preventDefault();document.body.classList.remove('drag');if([...e.dataTransfer.items].some(x=>x.webkitGetAsEntry?.()?.isDirectory)){modal('Select a folder','<p>Use Choose folder to include subdirectories and preserve their relative paths.</p><button data-do="folder" class="primary" onclick="document.getElementById(\'modal\').close()">Choose folder</button>');return}add([...e.dataTransfer.files])});
+// Transcribed from the linked public run summary. This is never mixed into an imported project.
+const recordedGcd='ChipScope EDA record v1\nDesign: gcd\nImage: openroad/orfs@sha256:4910de467a12326a2d78e0d8b8960fd75ffe5515f94bb51903cbeabf6c30da1b\nYosys 0.68\n26Q4-4490-g51b519df38\nConfig SHA256: 406587c377793f649502d5afa92e8a8e49b74f60177e7ecf4195a3baa1c8f758\nFlow completed: yes\nFinal stream present: yes\nSetup worst slack: -0.177274 [finish__timing__setup__ws]\nHold worst slack: 0.0868348 [finish__timing__hold__ws]\nSetup TNS: -7.50994 [finish__timing__setup__tns]\nHold TNS: 0 [finish__timing__hold__tns]\nArea: 914.242 [finish__design__instance__area]\nInstances: 929 [finish__design__instance__count]\nDRC violations: 0 [detailedroute__route__drc_errors]\nWire length: 4998 [detailedroute__route__wirelength]\nYosys control: accepted\nControl cell/pin findings: 0\nOther control findings: 137\nSuppressed control findings: 0\nControlled edits caught: 6 of 6 evaluated (6 attempted)\nControlled edits test cell and pin recognition only. Sign-off and production accuracy are unmeasured.';
 nav();state('home');
