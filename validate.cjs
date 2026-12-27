@@ -30,12 +30,14 @@ function assess(dir){
    const lib={path:libPath,text:read(file(libPath))};
    for(const r of refs){
      if(!/^(control|cell[0-2]|pin[0-2])$/.test(r.tag))throw Error('Invalid reference case');
-     const a=analyze([lib,{path:'design_mapped.v',text:read(file(r.tag+'.v'))}],{sourceOnly:true});
+     const a=analyze([lib,{path:'design_mapped.v',text:read(file(r.tag+'.v'))}],{sourceOnly:true,benchmark:true});
      const valid=!a.hidden&&a.files.every(f=>f.state==='Read')&&a.summary.cells>0;
      const hits=a.issues.filter(x=>['NET.UNRESOLVED','NET.PIN'].includes(x.code));
      if(r.tag==='control'){
        summary.control={valid,yosysAccepted:good,diagnostic:r.diagnostic,unexpected:hits.length,
-         instances:a.summary.instances,libraryCells:a.summary.cells,otherFindings:a.issues.length-hits.length};
+         instances:a.summary.instances,libraryCells:a.summary.cells,otherFindings:a.issues.length-hits.length,
+         suppressed:a.hidden, byRule:a.issues.reduce((m,x)=>{m[x.code]=(m[x.code]||0)+1;return m},{}),
+         examples:a.issues.slice(0,3).map(x=>[x.code,x.line,x.title,x.context?.[2]?.[1]?.slice(0,95)])};
        continue;
      }
      const marker=r.rule==='NET.PIN'?'CHIPSCOPE_UNKNOWN_PIN':'CHIPSCOPE_UNKNOWN_CELL';
@@ -54,9 +56,14 @@ function assess(dir){
    const key={'Setup slack':'Setup worst slack','Hold slack':'Hold worst slack','Route DRC':'DRC violations'}[k]||k;
    lines.push(key+': '+v.value+' ['+v.key+']');
  }
- if(c)lines.push('Yosys control: '+(good?'accepted':'inconclusive'),'Control cell/pin findings: '+c.unexpected,
+ if(c)lines.push('Yosys control: '+(good?'accepted':'inconclusive'),'Control cell/pin findings: '+c.unexpected,'Other control findings: '+c.otherFindings,'Suppressed control findings: '+c.suppressed,
   'Controlled edits caught: '+summary.caught+' of '+summary.confirmed+' evaluated ('+summary.trials.length+' attempted)');
  lines.push(summary.limitations);
+ const parsed=analyze([{path:'evidence.rpt',text:lines.join('\n')}]);
+ const expectedNeg=Object.entries(metrics).filter(([k,v])=>/slack|TNS/.test(k)&&v.value<0);
+ summary.ingestion={timingErrors:parsed.issues.filter(x=>x.code==='STA.NEGATIVE').length,expectedTimingErrors:expectedNeg.length,
+   routeErrors:parsed.issues.filter(x=>x.code==='RPT.DRC').length,expectedRouteErrors:Number(metrics['Route DRC']?.value>0)};
+ console.log('Report round trip',summary.ingestion);
  write(file('evidence.rpt'),lines.join('\n')+'\n');
  write(file('comparison.json'),JSON.stringify(summary,null,2)+'\n');
  console.log(lines.join('\n'));
@@ -68,6 +75,7 @@ function assess(dir){
 }
 function qualify(x){
  if(!x.completed||!x.gds||!x.metrics['Setup slack']||!x.metrics['Hold slack']||!x.metrics['Route DRC'])return false;
+ if(x.ingestion.timingErrors!==x.ingestion.expectedTimingErrors||x.ingestion.routeErrors!==x.ingestion.expectedRouteErrors)return false;
  if(x.model.design==='trusted')return true;
  return x.control?.valid&&x.control.yosysAccepted&&x.control.unexpected===0&&x.confirmed===6&&x.caught===6&&x.trials.every(t=>t.extra===0);
 }
@@ -84,12 +92,12 @@ function run(){
    if(!fs.statSync(path.join(root,'config.mk')).isFile()||dir===root||dir.startsWith(root+path.sep))throw Error('Supply a trusted ORFS project containing config.mk and a separate new output directory.');
    mounts.push(...mount(root,'/project',true));
  }
- const image=process.env.ORFS_IMAGE||'openroad/orfs:latest';
+ const image=process.env.ORFS_IMAGE||'openroad/orfs@sha256:4910de467a12326a2d78e0d8b8960fd75ffe5515f94bb51903cbeabf6c30da1b';
  if(!/^openroad\/orfs(?::[a-zA-Z0-9_.-]+|@sha256:[a-f0-9]{64})$/.test(image))throw Error('Use an openroad/orfs image tag or digest.');
  if(fs.existsSync(dir))throw Error('Choose a new output directory.');
  const docker=(args,pipe=false)=>cp.execFileSync('docker',args,{encoding:'utf8',stdio:pipe?'pipe':'inherit',timeout:2650000});
  docker(['pull',image]);
- const pinned=docker(['image','inspect','--format','{{index .RepoDigests 0}}',image],true).trim();
+ const pinned=image.includes('@sha256:')?image:docker(['image','inspect','--format','{{index .RepoDigests 0}}',image],true).trim();
  if(!/^(?:docker\.io\/)?openroad\/orfs@sha256:[a-f0-9]{64}$/.test(pinned))throw Error('Missing image digest');
  fs.mkdirSync(dir);
  write(path.join(dir,'run.json'),JSON.stringify({design,image:pinned,utc:new Date().toISOString(),revision:process.env.GITHUB_SHA||'local'}));

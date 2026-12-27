@@ -1,5 +1,9 @@
 # ChipScope
 
+[Open the live app](https://bodahemanth2708.github.io/chipscope-vlsi/) · [Run Yosys and OpenROAD](EDA.md) · [See public validation runs](https://github.com/bodahemanth2708/chipscope-vlsi/actions/workflows/eda.yml)
+
+Version 1.1 adds a separate local Docker runner, a Tool evidence tab, gate-count reconciliation and Genus timing report parsing. Choose Tool validation on the home screen. Use only public designs in GitHub Actions.
+
 A browser-based VLSI project checker that works from specifications through sign-off reports. Inspect cross-file mismatches, review the source lines and export findings. Design files are processed locally in a browser worker. No EDA licenses, installation, account or API keys are needed for the checker.
 
 **Try it** by opening [ChipScope.html](ChipScope.html) from a downloaded copy of this repository and choosing **Run example**. A static host can serve the same build from [index.html](index.html).

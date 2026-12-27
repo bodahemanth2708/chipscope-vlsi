@@ -34,7 +34,7 @@ function classify(path){
  return k
 }
 function analyze(records,opt={},progress=()=>{}){
- const issues=[],seen=new Map(),evidence=new Map(),facts=[],counts=new Map(), files=[];
+ const gateReports=[],toolEvidence=[],issues=[],seen=new Map(),evidence=new Map(),facts=[],counts=new Map(), files=[];
  const modules=[],vhdl=[],inst=[],clocks=[],clkRefs=[],portRefs=[],views=[],refs=[],specs=[],metrics=[],techs=[],dbus=[],defs=[],sites=new Map(),layers=new Map(),layerRefs=[],siteRefs=[],macros=new Map(),libs=new Map(),units=new Map(),designs=[],subckts=new Map(),cats=new Map(),powerDomains=new Set(),powerRefs=[];
  let hidden=0;
  function mark(key,f,line=1,info=''){
@@ -49,7 +49,7 @@ function analyze(records,opt={},progress=()=>{}){
    let uid=code+'|'+f.path+'|'+(key??(line+'|'+title));
    if(seen.has(uid)){seen.get(uid).hits++;return}
    let c=counts.get(code)||0;counts.set(code,c+1);
-   if(issues.length>=1200||c>=60){hidden++;return}
+   if(issues.length>=(opt.benchmark?60000:1200)||c>=(opt.benchmark?20000:60)){hidden++;return}
    let obj={code,level,stage,origin:f.kind==='Report'?'Report':'Static',...loc(f,line),title,why,fix,hits:1};
    if(related?.f)obj.related=loc(related.f,related.line);
    seen.set(uid,obj);issues.push(obj)
@@ -576,7 +576,13 @@ function report(f){
    const num='([+-]?(?:\\d+(?:\\.\\d*)?|\\.\\d+)(?:[eE][+-]?\\d+)?)';
    const slack=new RegExp('\\b(wns|tns|worst(?: negative)? slack|total negative slack|slack)\\b\\s*(?:\\((?:VIOLATED|MET|ns|ps)\\))?\\s*[:=|]?\\s*'+num,'ig');
    const targets=[['Coverage (%)',/\b(?:functional |code |overall |total )?coverage\s*[:=]\s*([\d.]+)\s*%/i,'cov',2],['Power limit (mW)',/\btotal (?:on-chip )?power\s*[:=]\s*([\d.e+-]+)\s*(uw|mw|w)\b/i,'watts',10],['IR limit (mV)',/\b(?:worst |max(?:imum)? )?ir[ -]?drop\s*[:=]\s*([\d.e+-]+)\s*(mv|v)\b/i,'ir',10],['Max skew (ns)',/\b(?:maximum |max |clock )?skew\s*[:=]\s*([\d.e+-]+)\s*(ps|ns)\b/i,'skew',7],['Utilization (%)',/\b(?:core )?utilization\s*[:=]\s*([\d.]+)\s*%/i,'place',6]];
-   let prev='';
+   let prev='',lint=false,area=false,gateTable=false,design='',record=false;
+   const gates=new Map(),pathStats=new Map();
+   const observation=(line,label,value,stage)=>{
+      if(toolEvidence.length<1000)toolEvidence.push({file:f.path,line,label,value:String(value),stage});
+      measured(line,label,value,stage)
+   };
+
    const measured=(line,label,value,stage)=>{
      if(metrics.length<1000)metrics.push({file:f.path,line,label,value:String(value),stage});touched=true
    };
@@ -591,6 +597,54 @@ function report(f){
      if(result)for(const [key]of matches){mark(key,f,line);touched=true}
      const context=matches.find(m=>m[0]!=='cov')||hint;
      function flagged(code,stage,title,detail,fix,key){issue(code,'error',stage,f,line,title,'Report evidence: '+detail,fix,null,key);touched=true}
+     // Read explicit measurement headers. Do not interpret delay components as timing summaries.
+     if(line===1&&x==='ChipScope EDA record v1'){record=true;return}
+     if(record){
+       const kv=x.match(/^(Design|Image|Config SHA256|Flow completed|Final stream present|Yosys control|Control cell\/pin findings|Other control findings|Suppressed control findings|Controlled edits caught|Setup worst slack|Hold worst slack|Setup TNS|Hold TNS|Area|Instances|DRC violations|Wire length): (.+)$/);
+       if(kv){
+         const [,k,v]=kv,st=/^(Setup|Hold)/.test(k)?9:k==='DRC violations'?10:k==='Wire length'?8:5;
+         observation(line,k,v,st);
+         if((k==='Flow completed'||k==='Final stream present')&&v==='no')flagged('FLOW.INCOMPLETE',10,'Incomplete implementation evidence',x,'Inspect the flow log and missing outputs.',k);
+         if(k==='Yosys control'&&v!=='accepted')issue('REF.CONTROL','review',5,f,line,'Yosys reference is inconclusive',x,'Resolve baseline linking issues before measuring the edited designs.');
+         if(k==='Controlled edits caught'){
+           const m=v.match(/^(\d+) of (\d+) evaluated \((\d+) attempted\)/);
+           if(m&&(+m[1]!==+m[2]||+m[2]!==+m[3]||!+m[3]))issue('REF.COVERAGE','review',5,f,line,'Controlled edits missed or inconclusive',x,'Check individual cases in comparison.json.');
+         }
+         if(k==='Control cell/pin findings'&&+v>0)issue('REF.EXTRA','review',5,f,line,'Unexpected control findings',x,'Inspect design linkage and the library model.');
+         if(st!==9&&st!==10)return;
+       }else if(/^(Yosys |[a-f0-9]{6,}[ -]|v\d+\.)/.test(x)){observation(line,'Tool build',x,5);return}
+     }
+     const path=x.match(/^Path\s+\d+\s*:\s*(MET|VIOLATED)\s*\(\s*([+-]?(?:\d+\.?\d*|\.\d+))\s*(fs|ps|ns|us)\s*\)\s*(Setup|Hold)\b/i);
+     if(path){
+       const type=path[4].toLowerCase(),unit=path[3].toLowerCase(),value=+path[2],ns=value*({fs:1e-6,ps:.001,ns:1,us:1000})[unit];
+       const st=pathStats.get(type)||{count:0,worst:Infinity};
+       if(ns<st.worst)Object.assign(st,{worst:ns,line,raw:path[2]+' '+unit});
+       st.count++;pathStats.set(type,st);timing=type;mark(type,f,line);
+       if(st.count<=30)measured(line,type+' path slack',path[2]+' '+unit,9);
+       if(value<0||/^violated$/i.test(path[1]))flagged(value<0?'STA.NEGATIVE':'STA.VIOLATED',9,type+' path reported violated',x,'Check this path and the analysis scenario.',type+'|genus');
+       return
+     }
+     if(/^Module:\s+\S+/.test(x)){design=x.split(/\s+/)[1];return}
+     if(/^Lint summary$/i.test(x)){lint=true;return}
+     if(lint&&/^Total:\s*\d+$/i.test(x)){
+       const count=+x.split(':')[1];observation(line,'Timing lint findings',count,9);mark('lint',f,line);
+       if(count)flagged('RPT.TIMINGLINT',9,'Timing lint reported '+count+' issues',x,'Review unconstrained ports, clocks and invalid exceptions.','lint');
+       lint=false;return
+     }
+     if(/^Instance\s+Module\s+Cell-Count\s+Cell-Area\s+Net-Area\s+Total-Area/i.test(x)){area=true;return}
+     if(area){
+       const a=x.split(/\s+/);
+       if(a.length>=6&&a[0]===design&&/^\d+$/.test(a[2])&&isFinite(+a[5])){
+         observation(line,'Synthesis cell count',+a[2],5);observation(line,'Total area (report units)',a[5],5);
+         mark('synth',f,line);area=false;return
+       }
+     }
+     if(/^Gate\s+Instances\s+Area\s+Library\b/i.test(x)){gateTable=true;return}
+     if(gateTable&&/^(?:total|type)\b/i.test(x))gateTable=false;
+     if(gateTable){
+        const a=x.match(/^(\S+)\s+(\d+)\s+[\d.]+\s+(\S+)$/);
+        if(a){gates.set(a[1],(gates.get(a[1])||0)+Number(a[2]));mark('synth',f,line);touched=true;return}
+     }
      for(const m of x.matchAll(slack)){
        const v=+m[2];if(!isFinite(v))continue;
        const label=timing==='hold'?'Hold':timing==='setup'?'Setup':'Timing';
@@ -626,6 +680,11 @@ function report(f){
        if(!cats.has(key))cats.set(key,[]);if(cats.get(key).length<300)cats.get(key).push({f,line,value,stage})
      }
    });
+   for(const [type,st] of pathStats){
+      observation(st.line,type+' paths shown',st.count,9);
+      observation(st.line,'Minimum shown '+type+' slack',st.raw,9);
+   }
+   if(gates.size)gateReports.push({f,gates});
    if(!touched)note(f,'No supported result pattern recognized. This report provides no automatic clearance.');
    if(!f.used.length&&hint)f.used.push(hint[2])
  }
@@ -742,12 +801,23 @@ function report(f){
  for(const [items,dict,code,what]of [[siteRefs,sites,'LEF.SITE','site'],[layerRefs,layers,'LEF.LAYER','layer']])
     if(dict.size)for(const r of items)if(!dict.has(r.n))issue(code,'review',r.stage,r.f,r.line,'Unknown '+what+' '+r.n,'No such '+what+' appears in the supplied technology views.','Verify matching technology LEF and naming conventions.',null,r.n);
  const limits=new Set(),libNames=[...libs.keys()],macroNames=[...macros.keys()];
+ const missingViews=new Map(),mappedCounts=new Map();
+ for(const c of clocks){
+   const time=/^(\d+(?:\.\d+)?)?(fs|ps|ns|us)$/i.exec(c.time||opt.timeUnit||'');
+   if(!c.generated&&time&&c.period>0&&toolEvidence.length<1000)
+     toolEvidence.push({file:c.f.path,line:c.line,label:'SDC period · '+c.name,value:+(c.period*(+time[1]||1)*({fs:1e-6,ps:.001,ns:1,us:1000})[time[2].toLowerCase()]).toPrecision(10)+' ns',stage:4});
+ }
  for(const i of inst){
    if(i.parent.type==='tb')continue;
    const targets=(byName.get(i.cell)||[]).filter(o=>o.type!=='tb'),lib=libs.get(i.cell)?.[0],macro=macros.get(i.cell)?.[0];
    const mapped=i.parent.type==='gate'||!!macro||!!lib;
    if(mapped)mark('gate',i.f,i.line,i.cell);
+   if(i.parent.type==='gate'&&!targets.length)mappedCounts.set(i.cell,(mappedCounts.get(i.cell)||0)+i.count);
    if(!targets.length&&!lib&&!macro&&!subckts.has(i.cell.toLowerCase())){
+      if(mapped&&!libs.size&&!macros.size&&!subckts.size){
+        if(!missingViews.has(i.f))missingViews.set(i.f,[]);
+        missingViews.get(i.f).push(i);continue
+      }
       if(limits.size<50&&!limits.has(i.cell)){limits.add(i.cell);
        issue('NET.UNRESOLVED','review',mapped?5:1,i.f,i.line,'Unresolved design unit '+i.cell,i.id+' instantiates this type '+i.count+' time(s) in '+i.parent.name+'.'+similar(i.cell,[...byName.keys(),...libNames,...macroNames]),'Include the correct HDL, hard macro or library view. Check black boxes and mapping.',null,i.cell)}
       else if(!limits.has(i.cell))hidden++;
@@ -782,6 +852,23 @@ function report(f){
    if(!baseNames.has(base))issue('PATH.MISSING','review',r.f.stage,r.f,r.line,'Referenced file not supplied: '+base,r.path+' is not in the input inventory.','Verify the execution directory, include search paths and selected files.',null,p);
    else if(baseNames.get(base)>1&&!paths.has(p)&&!paths.has(r.f.path.split('/').slice(0,-1).concat(p).join('/')))
       issue('PATH.AMBIGUOUS','review',r.f.stage,r.f,r.line,'Multiple candidate files: '+base,'More than one selected file shares this basename.','Confirm search order and active library version.',null,p)
+ }
+ for(const [f,items] of missingViews){
+    const names=[...new Set(items.map(i=>i.cell))],n=items.reduce((a,i)=>a+i.count,0);
+    issue('NET.VIEWS','review',5,f,items[0].line,'Missing definitions for '+names.length+' mapped cell types',
+      n+' instances cannot be linked. No cell library or macro views were supplied. Examples include '+names.slice(0,5).join(', ')+'.',
+      'Load matching Liberty, LEF or module definitions. A synthesis count alone cannot validate pins or behavior.');
+    note(f,'Unverified types include '+names.slice(0,50).join(', ')+(names.length>50?' …':''));
+ }
+ if(gateReports.length===1&&mappedCounts.size&&modules.filter(x=>x.type==='gate').length===1){
+   const {f,gates}=gateReports[0];
+   const all=new Set([...mappedCounts.keys(),...gates.keys()]);
+   const diff=[...all].filter(k=>mappedCounts.get(k)!==gates.get(k));
+   const line=f.line(f.text.search(/Gate\s+Instances\s+Area\s+Library/i));
+   toolEvidence.push({file:f.path,line,stage:5,label:'Netlist / report counts by cell type',value:(all.size-diff.length)+' of '+all.size+' match'});
+   if(diff.length)issue('SYN.COUNTS','review',5,f,line,'Cell counts differ for '+diff.length+' types',
+      diff.slice(0,5).map(k=>k+' (netlist '+(mappedCounts.get(k)||0)+', report '+(gates.get(k)||0)+')').join(', '),
+      'Check hierarchy, parser coverage and design revisions. Use a flat mapped design and matching gate report.');
  }
  facts.push(['Design units',modules.length+vhdl.length],['Timing cells',libs.size],['Physical macros',macros.size],['Technology layers',layers.size],['Sites',sites.size],['Clock definitions',clocks.length],['Analysis views',views.filter(v=>!v.ref&&v.type==='analysis_view').length]);
 
@@ -844,6 +931,6 @@ function report(f){
  const sort={error:0,review:1};
  issues.sort((a,b)=>sort[a.level]-sort[b.level]||a.stage-b.stage||a.file.localeCompare(b.file)||a.line-b.line);
  const flow=Flow.map(st=>({...st,needs:st.needs.map(([k,label])=>({k,label,src:evidence.get(k)||[]})),errors:issues.filter(x=>x.stage===st.id&&x.level==='error').length,reviews:issues.filter(x=>x.stage===st.id&&x.level==='review').length}));
- return {version:'1.0',files:files.map(f=>({...f})),flow,issues,hidden,facts,metrics:metrics.slice(0,100),specs:specs.slice(0,120).map(({f,line,key,value})=>({file:f.path,line,key,value})),summary:{top:topName||'Not resolved',nodes:[...new Set(techs.map(t=>t.n))],modules:modules.length,cells:libs.size,macros:macros.size,clocks:clocks.length,instances:inst.reduce((a,i)=>a+i.count,0),errors:issues.filter(x=>x.level==='error').length,reviews:issues.filter(x=>x.level==='review').length}};
+ return {version:'1.1',toolEvidence,files:files.map(f=>({...f})),flow,issues,hidden,facts,metrics:metrics.slice(0,100),specs:specs.slice(0,120).map(({f,line,key,value})=>({file:f.path,line,key,value})),summary:{top:topName||'Not resolved',nodes:[...new Set(techs.map(t=>t.n))],modules:modules.length,cells:libs.size,macros:macros.size,clocks:clocks.length,instances:inst.reduce((a,i)=>a+i.count,0),errors:issues.filter(x=>x.level==='error').length,reviews:issues.filter(x=>x.level==='review').length}};
 }
 if(typeof module!=='undefined'&&module.exports)module.exports={analyze,classify,Flow};
